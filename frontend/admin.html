@@ -1,0 +1,369 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Jokebox Admin</title>
+    <style>
+        :root {
+            --bg: #0a0a0f;
+            --bg-card: #12121a;
+            --bg-hover: #1a1a2e;
+            --accent: #e94560;
+            --text: #ffffff;
+            --text-secondary: #a0a0b0;
+            --border: #2a2a3e;
+            --success: #4ade80;
+            --warning: #fbbf24;
+        }
+        
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            padding: 20px;
+            max-width: 800px;
+            margin: 0 auto;
+        }
+        
+        h1 { color: var(--accent); margin-bottom: 20px; }
+        h2 { margin: 30px 0 15px; font-size: 1.2rem; }
+        
+        .card {
+            background: var(--bg-card);
+            border: 1px solid var(--border);
+            border-radius: 12px;
+            padding: 20px;
+            margin-bottom: 20px;
+        }
+        
+        .form-group {
+            margin-bottom: 15px;
+        }
+        
+        label {
+            display: block;
+            margin-bottom: 5px;
+            color: var(--text-secondary);
+            font-size: 0.9rem;
+        }
+        
+        input, select {
+            width: 100%;
+            padding: 10px;
+            background: var(--bg-hover);
+            border: 1px solid var(--border);
+            border-radius: 8px;
+            color: var(--text);
+            font-size: 1rem;
+        }
+        
+        button {
+            background: var(--accent);
+            color: white;
+            border: none;
+            padding: 12px 24px;
+            border-radius: 8px;
+            cursor: pointer;
+            font-size: 1rem;
+            font-weight: 600;
+            transition: opacity 0.2s;
+        }
+        
+        button:hover { opacity: 0.9; }
+        button.secondary { background: var(--bg-hover); border: 1px solid var(--border); }
+        button.danger { background: #ef4444; }
+        button.success { background: var(--success); }
+        
+        .stats-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+            gap: 15px;
+        }
+        
+        .stat-card {
+            background: var(--bg-hover);
+            padding: 15px;
+            border-radius: 8px;
+            text-align: center;
+        }
+        
+        .stat-value {
+            font-size: 2rem;
+            font-weight: 700;
+            color: var(--accent);
+        }
+        
+        .stat-label {
+            font-size: 0.85rem;
+            color: var(--text-secondary);
+            margin-top: 5px;
+        }
+        
+        .actions {
+            display: flex;
+            gap: 10px;
+            flex-wrap: wrap;
+        }
+        
+        .log {
+            background: var(--bg-hover);
+            padding: 15px;
+            border-radius: 8px;
+            font-family: monospace;
+            font-size: 0.85rem;
+            max-height: 300px;
+            overflow-y: auto;
+            white-space: pre-wrap;
+        }
+        
+        .hidden { display: none; }
+        
+        .login-form {
+            max-width: 400px;
+            margin: 100px auto;
+        }
+    </style>
+</head>
+<body>
+    <div id="login-screen">
+        <div class="card login-form">
+            <h1>🔐 Jokebox Admin</h1>
+            <div class="form-group">
+                <label>Password</label>
+                <input type="password" id="admin-password" placeholder="Enter admin password">
+            </div>
+            <button onclick="admin.login()">Login</button>
+        </div>
+    </div>
+
+    <div id="admin-screen" class="hidden">
+        <h1>🔧 Jokebox Admin Panel</h1>
+        
+        <div class="card">
+            <h2>📊 Library Stats</h2>
+            <div class="stats-grid" id="stats-grid">
+                <div class="stat-card">
+                    <div class="stat-value" id="stat-artists">-</div>
+                    <div class="stat-label">Artists</div>
+                </div>
+                <div class="stat-card">
+                    <div class="stat-value" id="stat-albums">-</div>
+                    <div class="stat-label">Albums</div>
+                </div>
+                <div class="stat-card">
+                    <div class="stat-value" id="stat-songs">-</div>
+                    <div class="stat-label">Songs</div>
+                </div>
+                <div class="stat-card">
+                    <div class="stat-value" id="stat-plays">-</div>
+                    <div class="stat-label">Total Plays</div>
+                </div>
+            </div>
+        </div>
+
+        <div class="card">
+            <h2>🎵 Library Management</h2>
+            <div class="actions">
+                <button onclick="admin.scanLibrary()">🔄 Scan Library</button>
+                <button class="secondary" onclick="admin.viewLibraryStats()">📈 View Stats</button>
+            </div>
+            <div id="scan-result" class="hidden" style="margin-top: 15px;"></div>
+        </div>
+
+        <div class="card">
+            <h2>🪙 Credit System</h2>
+            <div class="form-group">
+                <label>Current Credits</label>
+                <input type="number" id="credit-amount" value="0" min="0">
+            </div>
+            <div class="actions">
+                <button onclick="admin.setCredits()">💾 Set Credits</button>
+                <button class="secondary" onclick="admin.addCredits()">➕ Add Credit</button>
+                <button class="secondary" onclick="admin.simulateCoin()">🪙 Simulate Coin</button>
+            </div>
+        </div>
+
+        <div class="card">
+            <h2>🔊 Player Controls</h2>
+            <div class="form-group">
+                <label>Volume (0-100)</label>
+                <input type="range" id="volume-slider" min="0" max="100" value="80"
+                    oninput="admin.updateVolumeLabel(this.value)">
+                <div id="volume-label">80%</div>
+            </div>
+            <div class="actions">
+                <button onclick="admin.setVolume()">🔊 Set Volume</button>
+                <button class="secondary" onclick="admin.stopPlayer()">⏹️ Stop</button>
+            </div>
+        </div>
+
+        <div class="card">
+            <h2>⚙️ System</h2>
+            <div class="actions">
+                <button class="danger" onclick="admin.shutdown()">🛑 Shutdown</button>
+                <button class="secondary" onclick="admin.restart()">🔄 Restart</button>
+                <button class="secondary" onclick="admin.logout()">🚪 Logout</button>
+            </div>
+        </div>
+
+        <div class="card">
+            <h2>📝 Log</h2>
+            <div class="log" id="admin-log">Ready...</div>
+        </div>
+    </div>
+
+    <script>
+        class AdminPanel {
+            constructor() {
+                this.password = '';
+                this.apiBase = '';
+            }
+
+            log(message) {
+                const logEl = document.getElementById('admin-log');
+                const time = new Date().toLocaleTimeString();
+                logEl.textContent += `\n[${time}] ${message}`;
+                logEl.scrollTop = logEl.scrollHeight;
+            }
+
+            async apiCall(endpoint, options = {}) {
+                const url = `${this.apiBase}${endpoint}${endpoint.includes('?') ? '&' : '?'}password=${this.password}`;
+                const response = await fetch(url, {
+                    headers: { 'Content-Type': 'application/json' },
+                    ...options
+                });
+                if (!response.ok) throw new Error(`HTTP ${response.status}`);
+                return await response.json();
+            }
+
+            login() {
+                this.password = document.getElementById('admin-password').value;
+                document.getElementById('login-screen').classList.add('hidden');
+                document.getElementById('admin-screen').classList.remove('hidden');
+                this.loadStats();
+                this.log('Logged in');
+            }
+
+            logout() {
+                this.password = '';
+                document.getElementById('login-screen').classList.remove('hidden');
+                document.getElementById('admin-screen').classList.add('hidden');
+            }
+
+            async loadStats() {
+                try {
+                    const stats = await this.apiCall('/admin/stats');
+                    document.getElementById('stat-artists').textContent = stats.library.artists;
+                    document.getElementById('stat-albums').textContent = stats.library.albums;
+                    document.getElementById('stat-songs').textContent = stats.library.songs;
+                    document.getElementById('stat-plays').textContent = stats.plays.total;
+                    this.log('Stats loaded');
+                } catch (e) {
+                    this.log('Error loading stats: ' + e.message);
+                }
+            }
+
+            async scanLibrary() {
+                this.log('Scanning library...');
+                try {
+                    const result = await this.apiCall('/admin/scan', { method: 'POST' });
+                    document.getElementById('scan-result').classList.remove('hidden');
+                    document.getElementById('scan-result').innerHTML = `
+                        <p>✅ Scan complete!</p>
+                        <p>Added: ${result.stats.added} | Updated: ${result.stats.updated} | Removed: ${result.stats.removed}</p>
+                    `;
+                    this.log('Scan complete');
+                    this.loadStats();
+                } catch (e) {
+                    this.log('Scan failed: ' + e.message);
+                }
+            }
+
+            viewLibraryStats() {
+                window.open('/library/stats', '_blank');
+            }
+
+            async setCredits() {
+                const amount = parseInt(document.getElementById('credit-amount').value) || 0;
+                try {
+                    await this.apiCall('/credits/set', {
+                        method: 'POST',
+                        body: JSON.stringify({ amount })
+                    });
+                    this.log(`Credits set to ${amount}`);
+                } catch (e) {
+                    this.log('Error: ' + e.message);
+                }
+            }
+
+            async addCredits() {
+                try {
+                    const result = await this.apiCall('/credits/add', { method: 'POST' });
+                    document.getElementById('credit-amount').value = result.credits;
+                    this.log(`Credits added. Total: ${result.credits}`);
+                } catch (e) {
+                    this.log('Error: ' + e.message);
+                }
+            }
+
+            async simulateCoin() {
+                try {
+                    const result = await this.apiCall('/credits/simulate', { method: 'POST' });
+                    document.getElementById('credit-amount').value = result.credits;
+                    this.log(`Coin simulated. Total: ${result.credits}`);
+                } catch (e) {
+                    this.log('Error: ' + e.message);
+                }
+            }
+
+            updateVolumeLabel(value) {
+                document.getElementById('volume-label').textContent = value + '%';
+            }
+
+            async setVolume() {
+                const volume = document.getElementById('volume-slider').value;
+                try {
+                    await this.apiCall(`/admin/volume?volume=${volume}`, { method: 'POST' });
+                    this.log(`Volume set to ${volume}%`);
+                } catch (e) {
+                    this.log('Error: ' + e.message);
+                }
+            }
+
+            async stopPlayer() {
+                try {
+                    await this.apiCall('/player/stop', { method: 'POST' });
+                    this.log('Player stopped');
+                } catch (e) {
+                    this.log('Error: ' + e.message);
+                }
+            }
+
+            async shutdown() {
+                if (!confirm('Are you sure you want to shutdown the system?')) return;
+                try {
+                    await this.apiCall('/admin/shutdown', { method: 'POST' });
+                    this.log('Shutting down...');
+                } catch (e) {
+                    this.log('Error: ' + e.message);
+                }
+            }
+
+            async restart() {
+                if (!confirm('Are you sure you want to restart the system?')) return;
+                try {
+                    await this.apiCall('/admin/restart', { method: 'POST' });
+                    this.log('Restarting...');
+                } catch (e) {
+                    this.log('Error: ' + e.message);
+                }
+            }
+        }
+
+        const admin = new AdminPanel();
+    </script>
+</body>
+</html>

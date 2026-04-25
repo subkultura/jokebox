@@ -1,0 +1,17 @@
+[Unit]
+Description=Jokebox Music Player
+After=network.target sound.target
+
+[Service]
+Type=simple
+User=pi
+WorkingDirectory=/home/pi/jokebox
+Environment=PATH=/home/pi/jokebox/.venv/bin
+Environment=PYTHONPATH=/home/pi/jokebox/backend
+Environment=GPIO_ENABLED=true
+ExecStart=/home/pi/jokebox/.venv/bin/uvicorn app.main:app --host 0.0.0.0 --port 8000
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

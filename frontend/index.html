@@ -1,0 +1,281 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="mobile-web-app-capable" content="yes">
+    <title>Jokebox</title>
+    <link rel="stylesheet" href="/static/css/style.css">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;900&display=swap" rel="stylesheet">
+</head>
+
+<body>
+    <div id="app">
+        <!-- Header -->
+        <header class="header">
+            <button class="btn-back" id="btn-back" onclick="app.goBack()" style="display: none;">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
+                    <path d="M19 12H5M12 19l-7-7 7-7" />
+                </svg>
+            </button>
+            <h1 class="logo" onclick="app.goHome()">JOKEBOX</h1>
+            <div class="credit-display" id="credit-display">
+                <span class="credit-icon">🪙</span>
+                <span class="credit-count" id="credit-count">0</span>
+            </div>
+        </header>
+
+        <!-- Main Content -->
+        <main class="main-content" id="main-content">
+            <!-- Home Screen -->
+            <div class="screen home-screen active" id="screen-home">
+                <div class="home-grid">
+                    <button class="home-tile" onclick="app.showArtists()">
+                        <div class="tile-icon">🎤</div>
+                        <div class="tile-label">Artists</div>
+                    </button>
+                    <button class="home-tile" onclick="app.showAlbums()">
+                        <div class="tile-icon">💿</div>
+                        <div class="tile-label">Albums</div>
+                    </button>
+                    <button class="home-tile" onclick="app.showGenres()">
+                        <div class="tile-icon">🎸</div>
+                        <div class="tile-label">Genres</div>
+                    </button>
+                    <button class="home-tile" onclick="app.showSongs()">
+                        <div class="tile-icon">🎵</div>
+                        <div class="tile-label">Songs</div>
+                    </button>
+                    <button class="home-tile" onclick="app.showYouTube()">
+                        <div class="tile-icon">📺</div>
+                        <div class="tile-label">YouTube</div>
+                    </button>
+                    <button class="home-tile" onclick="app.showQueue()">
+                        <div class="tile-icon">📋</div>
+                        <div class="tile-label">Queue</div>
+                        <span class="queue-badge" id="queue-badge">0</span>
+                    </button>
+                </div>
+            </div>
+
+            <!-- Artists Screen -->
+            <div class="screen list-screen" id="screen-artists">
+                <div class="search-bar">
+                    <input type="text" id="artist-search" placeholder="Search artists..."
+                        oninput="app.searchArtists(this.value)">
+                    <button class="search-clear" onclick="app.clearSearch('artist-search')">×</button>
+                </div>
+                <div class="item-grid" id="artists-grid"></div>
+            </div>
+
+            <!-- Albums Screen -->
+            <div class="screen list-screen" id="screen-albums">
+                <div class="search-bar">
+                    <input type="text" id="album-search" placeholder="Search albums..."
+                        oninput="app.searchAlbums(this.value)">
+                    <button class="search-clear" onclick="app.clearSearch('album-search')">×</button>
+                </div>
+                <div class="item-grid" id="albums-grid"></div>
+            </div>
+
+            <!-- Genres Screen -->
+            <div class="screen list-screen" id="screen-genres">
+                <div class="item-grid" id="genres-grid"></div>
+            </div>
+
+            <!-- Songs Screen -->
+            <div class="screen list-screen" id="screen-songs">
+                <div class="search-bar">
+                    <input type="text" id="song-search" placeholder="Search songs..."
+                        oninput="app.searchSongs(this.value)">
+                    <button class="search-clear" onclick="app.clearSearch('song-search')">×</button>
+                </div>
+                <div class="song-list" id="songs-list"></div>
+            </div>
+
+            <!-- Artist Detail Screen -->
+            <div class="screen detail-screen" id="screen-artist-detail">
+                <div class="detail-header" id="artist-detail-header"></div>
+                <div class="detail-tabs">
+                    <button class="tab-btn active" onclick="app.showArtistTab('albums')">Albums</button>
+                    <button class="tab-btn" onclick="app.showArtistTab('songs')">Songs</button>
+                </div>
+                <div class="detail-content" id="artist-albums"></div>
+                <div class="detail-content hidden" id="artist-songs"></div>
+            </div>
+
+            <!-- Album Detail Screen -->
+            <div class="screen detail-screen" id="screen-album-detail">
+                <div class="detail-header" id="album-detail-header"></div>
+                <div class="song-list" id="album-songs"></div>
+            </div>
+
+            <!-- Genre Songs Screen -->
+            <div class="screen list-screen" id="screen-genre-songs">
+                <div class="screen-title" id="genre-title"></div>
+                <div class="song-list" id="genre-songs-list"></div>
+            </div>
+
+            <!-- YouTube Screen -->
+            <div class="screen list-screen" id="screen-youtube">
+                <div class="search-bar youtube-search">
+                    <input type="text" id="youtube-search" placeholder="Search YouTube..." readonly
+                        onclick="app.showKeyboard()">
+                    <button class="btn-search" onclick="app.searchYouTube()">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
+                            <circle cx="11" cy="11" r="8" />
+                            <path d="M21 21l-4.35-4.35" />
+                        </svg>
+                    </button>
+                </div>
+                <div class="song-list" id="youtube-results"></div>
+            </div>
+
+            <!-- Queue Screen -->
+            <div class="screen list-screen" id="screen-queue">
+                <div class="queue-controls">
+                    <button class="btn-clear" onclick="app.clearQueue()">Clear Queue</button>
+                </div>
+                <div class="song-list" id="queue-list"></div>
+            </div>
+
+            <!-- Now Playing Screen -->
+            <div class="screen now-playing-screen" id="screen-now-playing">
+                <div class="now-playing-content">
+                    <div class="album-art-container">
+                        <div class="album-art" id="now-playing-art">
+                            <div class="album-art-placeholder">🎵</div>
+                        </div>
+                    </div>
+                    <div class="track-info">
+                        <div class="track-title" id="now-playing-title">Select a song</div>
+                        <div class="track-artist" id="now-playing-artist">-</div>
+                    </div>
+                    <div class="progress-bar">
+                        <div class="progress-fill" id="progress-fill"></div>
+                    </div>
+                    <div class="time-display">
+                        <span id="current-time">0:00</span>
+                        <span id="total-time">0:00</span>
+                    </div>
+                    <div class="player-controls">
+                        <button class="control-btn" onclick="app.previousSong()">
+                            <svg viewBox="0 0 24 24" fill="currentColor">
+                                <path d="M6 6h2v12H6zm3.5 6l8.5 6V6z" />
+                            </svg>
+                        </button>
+                        <button class="control-btn play-btn" id="play-btn" onclick="app.togglePlay()">
+                            <svg viewBox="0 0 24 24" fill="currentColor" id="play-icon">
+                                <path d="M8 5v14l11-7z" />
+                            </svg>
+                            <svg viewBox="0 0 24 24" fill="currentColor" id="pause-icon" style="display: none;">
+                                <path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z" />
+                            </svg>
+                        </button>
+                        <button class="control-btn" onclick="app.nextSong()">
+                            <svg viewBox="0 0 24 24" fill="currentColor">
+                                <path d="M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z" />
+                            </svg>
+                        </button>
+                    </div>
+                    <div class="volume-control">
+                        <button class="volume-btn" onclick="app.adjustVolume(-5)">-</button>
+                        <div class="volume-bar">
+                            <div class="volume-fill" id="volume-fill"></div>
+                        </div>
+                        <button class="volume-btn" onclick="app.adjustVolume(5)">+</button>
+                    </div>
+                </div>
+            </div>
+        </main>
+
+        <!-- Bottom Navigation -->
+        <nav class="bottom-nav" id="bottom-nav">
+            <button class="nav-btn active" onclick="app.goHome()">
+                <svg viewBox="0 0 24 24" fill="currentColor">
+                    <path d="M10 20v-6h4v6h5v-8h3L12 3 2 12h3v8z" />
+                </svg>
+                <span>Home</span>
+            </button>
+            <button class="nav-btn" onclick="app.showNowPlaying()">
+                <svg viewBox="0 0 24 24" fill="currentColor">
+                    <path d="M12 3v10.55c-.59-.34-1.27-.55-2-.55-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4V7h4V3h-6z" />
+                </svg>
+                <span>Now Playing</span>
+            </button>
+            <button class="nav-btn" onclick="app.showQueue()">
+                <svg viewBox="0 0 24 24" fill="currentColor">
+                    <path
+                        d="M15 6H3v2h12V6zm0 4H3v2h12v-2zM3 16h8v-2H3v2zM17 6v8.18c-.31-.11-.65-.18-1-.18-1.66 0-3 1.34-3 3s1.34 3 3 3 3-1.34 3-3V8h3V6h-5z" />
+                </svg>
+                <span>Queue</span>
+            </button>
+        </nav>
+
+        <!-- On-Screen Keyboard -->
+        <div class="osk" id="osk" style="display:none;">
+            <div class="osk-row">
+                <button class="osk-key" onclick="app.oskType('q')">q</button>
+                <button class="osk-key" onclick="app.oskType('w')">w</button>
+                <button class="osk-key" onclick="app.oskType('e')">e</button>
+                <button class="osk-key" onclick="app.oskType('r')">r</button>
+                <button class="osk-key" onclick="app.oskType('t')">t</button>
+                <button class="osk-key" onclick="app.oskType('y')">y</button>
+                <button class="osk-key" onclick="app.oskType('u')">u</button>
+                <button class="osk-key" onclick="app.oskType('i')">i</button>
+                <button class="osk-key" onclick="app.oskType('o')">o</button>
+                <button class="osk-key" onclick="app.oskType('p')">p</button>
+            </div>
+            <div class="osk-row">
+                <button class="osk-key" onclick="app.oskType('a')">a</button>
+                <button class="osk-key" onclick="app.oskType('s')">s</button>
+                <button class="osk-key" onclick="app.oskType('d')">d</button>
+                <button class="osk-key" onclick="app.oskType('f')">f</button>
+                <button class="osk-key" onclick="app.oskType('g')">g</button>
+                <button class="osk-key" onclick="app.oskType('h')">h</button>
+                <button class="osk-key" onclick="app.oskType('j')">j</button>
+                <button class="osk-key" onclick="app.oskType('k')">k</button>
+                <button class="osk-key" onclick="app.oskType('l')">l</button>
+            </div>
+            <div class="osk-row">
+                <button class="osk-key osk-shift" id="osk-shift" onclick="app.oskShift()">⇧</button>
+                <button class="osk-key" onclick="app.oskType('z')">z</button>
+                <button class="osk-key" onclick="app.oskType('x')">x</button>
+                <button class="osk-key" onclick="app.oskType('c')">c</button>
+                <button class="osk-key" onclick="app.oskType('v')">v</button>
+                <button class="osk-key" onclick="app.oskType('b')">b</button>
+                <button class="osk-key" onclick="app.oskType('n')">n</button>
+                <button class="osk-key" onclick="app.oskType('m')">m</button>
+                <button class="osk-key osk-backspace" onclick="app.oskBackspace()">⌫</button>
+            </div>
+            <div class="osk-row">
+                <button class="osk-key osk-space" onclick="app.oskType(' ')">Space</button>
+                <button class="osk-key osk-enter" onclick="app.oskEnter()">Search</button>
+                <button class="osk-key osk-close" onclick="app.hideKeyboard()">✕</button>
+            </div>
+        </div>
+
+        <!-- Credit Modal -->
+        <div class="modal" id="credit-modal">
+            <div class="modal-content">
+                <div class="modal-icon">🪙</div>
+                <h2>Insert Coin</h2>
+                <p>Please insert a coin to play music</p>
+                <div class="credit-cost">
+                    <span id="credit-cost">1</span> credit per song
+                </div>
+                <button class="btn-close" onclick="app.closeCreditModal()">Close</button>
+            </div>
+        </div>
+
+        <!-- Toast Notification -->
+        <div class="toast" id="toast"></div>
+    </div>
+
+    <script src="/static/js/app.js"></script>
+</body>
+
+</html>
