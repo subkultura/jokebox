@@ -11,10 +11,6 @@ services:
       - path: .env
         required: false
     volumes:
-      - ${MUSIC_PATH:-./music}:/music:ro
-      - data:/data
-      - covers:/app/frontend/assets/covers
-
-volumes:
-  data:
-  covers:
+      - ${MUSIC_PATH:-/srv/jokebox/music}:/music:ro
+      - ${DATA_PATH:-/srv/jokebox/data}:/data
+      - ${COVERS_PATH:-/srv/jokebox/covers}:/app/frontend/assets/covers
