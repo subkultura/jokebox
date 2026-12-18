@@ -1,0 +1,15 @@
+#!/bin/sh
+# Kiosk X session: Chromium on the CRT. Video mode + touch comments below.
+#
+# 4:3 @ 75-85 Hz on the CRT (DP to VGA): measure once on the real display, then
+# keep the final mode line here. Example shape (replace with measured settings):
+#   xrandr --newmode "1024x768_80" 97.25 1024 1088 1200 1376 768 771 775 809 -hsync +vsync
+#   xrandr --addmode VGA-1 1024x768_80
+#   xrandr --output VGA-1 --mode 1024x768_80
+#
+# Touch: run xinput_calibrator once on the display, paste its output into
+# /etc/X11/xorg.conf.d/99-calibration.conf (serial touch comes up via
+# inputattach, see deploy/systemd/jokebox-touch.service).
+
+exec chromium --kiosk --no-first-run --no-default-browser-check --disable-infobars \
+    --autoplay-policy=no-user-gesture-required http://localhost:8000/

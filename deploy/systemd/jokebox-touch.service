@@ -1,0 +1,15 @@
+[Unit]
+Description=Serial touchscreen via inputattach (RS-232 to USB adapter)
+# --wait: idles until /dev/jokebox-touch appears (udev rule supplies the symlink)
+After=systemd-udevd.service
+
+[Service]
+Type=simple
+Restart=always
+RestartSec=2
+# Set the controller type once the adapter is here: Elo = -elo, MicroTouch = -mtouch
+# (full list in inputattach(1)). Placeholder is the common Elo type.
+ExecStart=/usr/bin/inputattach --wait -elo /dev/jokebox-touch
+
+[Install]
+WantedBy=multi-user.target

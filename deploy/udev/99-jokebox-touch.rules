@@ -1,0 +1,4 @@
+# Serial touch (RS-232 to USB adapter): stable /dev symlink for inputattach.
+# Fill vendor/product ids from the real adapter once it is plugged in:
+#   udevadm info -a -n /dev/ttyUSB0 | grep -E 'idVendor|idProduct'
+#SUBSYSTEM=="tty", ATTRS{idVendor}=="0403", ATTRS{idProduct}=="6001", SYMLINK+="jokebox-touch"

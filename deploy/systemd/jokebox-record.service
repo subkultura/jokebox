@@ -1,0 +1,14 @@
+[Unit]
+Description=Jokebox concert recording (Audient line-ins to FLAC)
+# Kept disabled until the mixer rec/aux out is wired to the Audient line inputs.
+# Enable manually:  sudo systemctl enable --now jokebox-record
+
+[Service]
+Type=simple
+Restart=on-failure
+# Pick the input device once the interface is wired:  arecord -L
+Environment=AUDIENT_IN=plughw:0,0
+ExecStart=/bin/sh -c 'exec ffmpeg -nostdin -f alsa -i "$AUDIENT_IN" -c:a flac "/srv/jokebox/recordings/$(date +%%F-%%H%%M%%S).flac"'
+
+[Install]
+WantedBy=multi-user.target

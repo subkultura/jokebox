@@ -1,0 +1,4 @@
+# Kiosk autologin: start the X session on tty1; tty2+ logins stay plain shells.
+if [ -z "$DISPLAY" ] && [ "$XDG_VTNR" = 1 ]; then
+    exec startx
+fi
