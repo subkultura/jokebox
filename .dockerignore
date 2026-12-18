@@ -1,0 +1,9 @@
+.venv
+.git
+*.db*
+music
+cookies
+.env
+.pytest_cache
+.ruff_cache
+tests

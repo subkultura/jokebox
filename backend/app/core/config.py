@@ -18,17 +18,10 @@ class Settings(BaseSettings):
     # Player
     DEFAULT_VOLUME: int = 80
     MAX_VOLUME: int = 100
-    VLC_PATH: Optional[str] = None  # Path to VLC directory (e.g. scoop/apps/vlc/3.0.23)
 
-    # Credit System
-    COINS_PER_CREDIT: int = 1  # How many coin pulses = 1 credit
-    CREDIT_COST_PER_SONG: int = 1
-    FREE_PLAY: bool = False  # Set to True to disable credit system
-
-    # GPIO (Raspberry Pi)
-    GPIO_ENABLED: bool = False  # Set to True on Raspberry Pi
-    COIN_PIN: int = 17  # GPIO pin for coin acceptor
-    BUTTON_PIN: int = 27  # GPIO pin for physical button
+    # Cooldown
+    TRACK_COOLDOWN: int = 60  # Seconds before another track can be added (0 disables)
+    PLAYER_CONTROLS: bool = True  # Visitors may pause/resume
 
     # YouTube
     YOUTUBE_ENABLED: bool = True
@@ -47,6 +40,7 @@ class Settings(BaseSettings):
     class Config:
         env_file = ".env"
         case_sensitive = True
+        extra = "ignore"  # old .env files may still carry removed coin/VLC keys
 
 
 @lru_cache()

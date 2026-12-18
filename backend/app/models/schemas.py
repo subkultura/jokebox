@@ -90,20 +90,6 @@ class SongResponse(SongBase):
     thumbnail: Optional[str] = None
 
 
-# Credit schemas
-class CreditResponse(BaseModel):
-    model_config = ConfigDict(from_attributes=True)
-    
-    amount: int
-    total_inserted: int
-    last_updated: datetime
-
-
-class CreditUpdate(BaseModel):
-    amount: Optional[int] = None
-    add_coins: Optional[int] = None
-
-
 # Play History schemas
 class PlayHistoryResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
@@ -113,7 +99,6 @@ class PlayHistoryResponse(BaseModel):
     song_title: Optional[str] = None
     artist_name: Optional[str] = None
     played_at: datetime
-    credits_used: int
     source: str
 
 
@@ -156,9 +141,12 @@ class PlayerStatus(BaseModel):
     current_song: Optional[SongResponse] = None
     volume: int = 80
     queue_length: int = 0
-    credits: int = 0
-    progress: Optional[float] = None  # Current position in seconds
     duration: Optional[float] = None
+    track_token: int = 0  # Changes whenever the current track (re)starts
+    stream_url: Optional[str] = None
+    cooldown_remaining: int = 0
+    controls_enabled: bool = True
+    youtube_available: bool = False
 
 
 # Settings schemas

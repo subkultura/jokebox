@@ -41,13 +41,6 @@ fi
 mkdir -p music
 mkdir -p frontend/assets/covers
 
-# Check for VLC
-if ! command -v cvlc >/dev/null 2>&1; then
-    echo -e "${YELLOW}⚠️  VLC not found. Installing...${NC}"
-    sudo apt-get update
-    sudo apt-get install -y vlc
-fi
-
 # Start the server
 echo -e "${GREEN}🚀 Starting server on http://${HOST}:${PORT}${NC}"
 python -m uvicorn backend.app.main:app --host "$HOST" --port "$PORT" --reload &
@@ -67,7 +60,8 @@ if [ "$KIOSK_MODE" = "true" ]; then
     if [ "$BROWSER" = "chromium-browser" ] || [ "$BROWSER" = "chromium" ]; then
         $BROWSER \
             --kiosk \
-            --app=http://localhost:$PORT \
+            --app="http://localhost:$PORT/" \
+            --autoplay-policy=no-user-gesture-required \
             --no-first-run \
             --no-default-browser-check \
             --disable-infobars \
@@ -81,7 +75,7 @@ if [ "$KIOSK_MODE" = "true" ]; then
     elif [ "$BROWSER" = "firefox" ]; then
         $BROWSER \
             --kiosk \
-            http://localhost:$PORT \
+            "http://localhost:$PORT/" \
             &
     fi
 fi

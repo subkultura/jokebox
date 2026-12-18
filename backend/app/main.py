@@ -7,7 +7,7 @@ import os
 
 from .core.database import engine, Base
 from .core.config import get_settings
-from .api import library, player, youtube, credits, admin
+from .api import library, player, youtube, admin
 
 settings = get_settings()
 
@@ -41,7 +41,6 @@ templates = Jinja2Templates(directory=frontend_dir)
 app.include_router(library.router)
 app.include_router(player.router)
 app.include_router(youtube.router)
-app.include_router(credits.router)
 app.include_router(admin.router)
 
 
@@ -50,7 +49,6 @@ async def root(request: Request):
     """Serve the main jukebox interface"""
     return templates.TemplateResponse(request, "index.html", {
         "kiosk_mode": settings.KIOSK_MODE,
-        "free_play": settings.FREE_PLAY,
         "app_name": settings.APP_NAME
     })
 
@@ -68,15 +66,3 @@ def health_check():
     """Health check endpoint"""
     return {"status": "ok", "app": settings.APP_NAME}
 
-
-@app.on_event("shutdown")
-def shutdown_event():
-    """Clean up on shutdown"""
-    from .services.player import get_player_service
-    from .services.credits import get_credit_service
-
-    player = get_player_service()
-    player.shutdown()
-
-    credits = get_credit_service()
-    credits.cleanup()

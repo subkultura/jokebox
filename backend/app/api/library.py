@@ -1,9 +1,10 @@
 from fastapi import APIRouter, Depends, HTTPException, Query
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 from typing import List, Optional
 
 from ..core.database import get_db
-from ..models.models import Artist, Album, Song, Genre
+from ..models.models import Artist, Album, Song, Genre, song_genre
 from ..models.schemas import (
     ArtistResponse, AlbumResponse, SongResponse, GenreResponse,
     ArtistCreate, AlbumCreate, SongCreate
@@ -195,12 +196,18 @@ def get_song(song_id: int, db: Session = Depends(get_db)):
 @router.get("/genres", response_model=List[GenreResponse])
 def get_genres(db: Session = Depends(get_db)):
     """Get all genres"""
-    genres = db.query(Genre).order_by(Genre.name).all()
+    rows = (
+        db.query(Genre, func.count(song_genre.c.song_id))
+        .outerjoin(song_genre, song_genre.c.genre_id == Genre.id)
+        .group_by(Genre.id)
+        .order_by(Genre.name)
+        .all()
+    )
 
     result = []
-    for genre in genres:
+    for genre, count in rows:
         genre_data = GenreResponse.model_validate(genre)
-        genre_data.song_count = len(genre.songs)
+        genre_data.song_count = count
         result.append(genre_data)
 
     return result
@@ -224,15 +231,13 @@ def get_genre_songs(
 
 
 @router.post("/scan")
-def scan_library(db: Session = Depends(get_db)):
-    """Trigger a library scan"""
-    from app.services.music_scanner import scan_music_library
+def scan_library():
+    """Start a library scan in the background"""
+    from ..services.music_scanner import start_background_scan
 
-    stats = scan_music_library(db)
-    return {
-        "message": "Library scan complete",
-        "stats": stats
-    }
+    if not start_background_scan():
+        raise HTTPException(status_code=409, detail="Scan already running")
+    return {"message": "Library scan started"}
 
 
 @router.get("/stats")

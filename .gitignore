@@ -37,6 +37,8 @@ env/
 *.db
 *.sqlite
 *.sqlite3
+jokebox.db-shm
+jokebox.db-wal
 
 # Environment
 .env

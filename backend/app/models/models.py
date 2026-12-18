@@ -70,22 +70,12 @@ class Song(Base):
     genres = relationship("Genre", secondary=song_genre, back_populates="songs")
 
 
-class Credit(Base):
-    __tablename__ = "credits"
-
-    id = Column(Integer, primary_key=True, index=True)
-    amount = Column(Integer, default=0)  # Current credit balance
-    total_inserted = Column(Integer, default=0)  # Lifetime coins inserted
-    last_updated = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
-
-
 class PlayHistory(Base):
     __tablename__ = "play_history"
 
     id = Column(Integer, primary_key=True, index=True)
     song_id = Column(Integer, ForeignKey("songs.id"), nullable=False)
     played_at = Column(DateTime(timezone=True), server_default=func.now())
-    credits_used = Column(Integer, default=1)
     source = Column(String(20), default="local")  # 'local' or 'youtube'
 
     song = relationship("Song")

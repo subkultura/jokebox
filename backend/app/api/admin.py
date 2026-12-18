@@ -6,6 +6,7 @@ from ..core.database import get_db
 from ..core.config import get_settings
 from ..models.schemas import SettingResponse, SettingUpdate
 from ..models.models import Setting
+from ..services.player import get_player_service
 
 router = APIRouter(prefix="/admin", tags=["admin"])
 settings = get_settings()
@@ -38,10 +39,7 @@ def get_all_settings(
         "DEBUG": settings.DEBUG,
         "MUSIC_DIR": settings.MUSIC_DIR,
         "DEFAULT_VOLUME": settings.DEFAULT_VOLUME,
-        "COINS_PER_CREDIT": settings.COINS_PER_CREDIT,
-        "CREDIT_COST_PER_SONG": settings.CREDIT_COST_PER_SONG,
-        "FREE_PLAY": settings.FREE_PLAY,
-        "GPIO_ENABLED": settings.GPIO_ENABLED,
+        "TRACK_COOLDOWN": settings.TRACK_COOLDOWN,
         "YOUTUBE_ENABLED": settings.YOUTUBE_ENABLED,
         "KIOSK_MODE": settings.KIOSK_MODE,
         "IDLE_TIMEOUT": settings.IDLE_TIMEOUT,
@@ -80,17 +78,15 @@ def update_setting(
 
 
 @router.post("/scan")
-def trigger_scan(
-    password: str,
-    db: Session = Depends(get_db)
-):
-    """Trigger library scan (admin only)"""
+def trigger_scan(password: str):
+    """Start a library scan in the background (admin only)"""
     verify_admin(password)
 
-    from app.services.music_scanner import scan_music_library
-    stats = scan_music_library(db)
+    from ..services.music_scanner import start_background_scan
+    if not start_background_scan():
+        raise HTTPException(status_code=409, detail="Scan already running")
 
-    return {"message": "Scan complete", "stats": stats}
+    return {"message": "Scan started"}
 
 
 @router.get("/stats")
@@ -101,7 +97,7 @@ def get_admin_stats(
     """Get admin statistics"""
     verify_admin(password)
 
-    from app.models.models import Artist, Album, Song, PlayHistory, Credit
+    from ..models.models import Artist, Album, Song, PlayHistory
 
     # Library stats
     artist_count = db.query(Artist).count()
@@ -113,9 +109,6 @@ def get_admin_stats(
 
     # Top songs
     top_songs = db.query(Song).order_by(Song.play_count.desc()).limit(10).all()
-
-    # Credit stats
-    credit = db.query(Credit).first()
 
     return {
         "library": {
@@ -135,10 +128,8 @@ def get_admin_stats(
                 for s in top_songs
             ]
         },
-        "credits": {
-            "current": credit.amount if credit else 0,
-            "total_inserted": credit.total_inserted if credit else 0
-        }
+        "cooldown": get_player_service().cooldown,
+        "controls_enabled": get_player_service().controls_enabled
     }
 
 
@@ -153,29 +144,44 @@ def set_system_volume(
     if volume < 0 or volume > 100:
         raise HTTPException(status_code=400, detail="Volume must be between 0 and 100")
 
-    from app.services.player import get_player_service
     player = get_player_service()
     player.set_volume(volume)
 
     return {"message": f"Volume set to {volume}", "volume": volume}
 
 
-@router.post("/free-play")
-def toggle_free_play(
-    enabled: bool,
+@router.post("/next")
+def skip_song(password: str):
+    """Skip to the next queued song (admin only)"""
+    verify_admin(password)
+    get_player_service().next_song()
+    return {"message": "Next song"}
+
+
+@router.post("/controls")
+def set_controls(enabled: bool, password: str):
+    """Let visitors pause/resume or not (admin only, resets on restart)"""
+    verify_admin(password)
+    get_player_service().controls_enabled = enabled
+    return {"message": f"Player controls {'enabled' if enabled else 'disabled'}", "enabled": enabled}
+
+
+@router.post("/cooldown")
+def set_cooldown(
+    seconds: int,
     password: str
 ):
-    """Toggle free play mode (admin only)"""
+    """Set seconds between added tracks, 0 disables (admin only)"""
     verify_admin(password)
 
-    # Note: This only updates runtime state
-    # For persistence, update .env file
-    settings.FREE_PLAY = enabled
+    if seconds < 0:
+        raise HTTPException(status_code=400, detail="Cooldown must be 0 or more seconds")
 
-    return {
-        "message": f"Free play {'enabled' if enabled else 'disabled'}",
-        "free_play": enabled
-    }
+    # Note: This only updates runtime state
+    # For persistence, set TRACK_COOLDOWN in .env
+    get_player_service().cooldown = seconds
+
+    return {"message": f"Cooldown set to {seconds}s", "cooldown": seconds}
 
 
 @router.post("/shutdown")
@@ -189,9 +195,7 @@ def shutdown_system(
     import platform
 
     # Stop player first
-    from app.services.player import get_player_service
-    player = get_player_service()
-    player.shutdown()
+    get_player_service().stop()
 
     # Shutdown system
     system = platform.system()
@@ -214,9 +218,7 @@ def restart_system(
     import platform
 
     # Stop player first
-    from app.services.player import get_player_service
-    player = get_player_service()
-    player.shutdown()
+    get_player_service().stop()
 
     # Restart system
     system = platform.system()

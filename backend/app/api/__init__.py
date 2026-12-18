@@ -1,3 +1,3 @@
-from . import library, player, youtube, credits, admin
+from . import library, player, youtube, admin
 
-__all__ = ["library", "player", "youtube", "credits", "admin"]
+__all__ = ["library", "player", "youtube", "admin"]

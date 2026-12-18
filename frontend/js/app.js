@@ -1,30 +1,124 @@
 // Jokebox Frontend Application
+const I18N = {
+    en: {
+        artists: 'Artists', albums: 'Albums', genres: 'Genres', songs: 'Songs', queue: 'Queue',
+        searchArtists: 'Search artists...', searchAlbums: 'Search albums...',
+        searchSongs: 'Search songs...', searchYouTube: 'Search YouTube...',
+        back: 'Back', selectSong: 'Select a song', home: 'Home', nowPlaying: 'Now Playing',
+        space: 'Space', search: 'Search', pickTrack: 'Time to pick a track',
+        playing: 'Playing', addedToQueue: 'Added to queue',
+        failedArtist: 'Failed to load artist', failedAlbum: 'Failed to load album',
+        failedArtists: 'Failed to load artists', failedAlbums: 'Failed to load albums',
+        failedGenres: 'Failed to load genres', failedSongs: 'Failed to load songs',
+        failedYouTube: 'Failed to search YouTube', failedQueue: 'Failed to load queue',
+        noArtists: 'No artists found', addMusic: 'Add music to the library',
+        noAlbums: 'No albums found', noGenres: 'No genres found', noSongs: 'No songs found',
+        noResults: 'No results found', queueEmpty: 'Queue is empty', addFromLibrary: 'Add songs from the library',
+        unknown: 'Unknown', unknownArtist: 'Unknown Artist', unknownYear: 'Unknown year',
+        addToQueue: 'Add to queue', remove: 'Remove', cancel: 'Cancel', removeAsk: 'Remove from queue',
+        nSongs: { one: 'song', other: 'songs' }, nAlbums: { one: 'album', other: 'albums' }
+    },
+    lt: {
+        artists: 'Atlikėjai', albums: 'Albumai', genres: 'Žanrai', songs: 'Dainos', queue: 'Eilė',
+        searchArtists: 'Ieškoti atlikėjų...', searchAlbums: 'Ieškoti albumų...',
+        searchSongs: 'Ieškoti dainų...', searchYouTube: 'Ieškoti YouTube...',
+        back: 'Atgal', selectSong: 'Pasirinkite dainą', home: 'Pradžia', nowPlaying: 'Dabar groja',
+        space: 'Tarpas', search: 'Ieškoti', pickTrack: 'Laikas rinktis dainą',
+        playing: 'Groja', addedToQueue: 'Pridėta į eilę',
+        failedArtist: 'Nepavyko įkelti atlikėjo', failedAlbum: 'Nepavyko įkelti albumo',
+        failedArtists: 'Nepavyko įkelti atlikėjų', failedAlbums: 'Nepavyko įkelti albumų',
+        failedGenres: 'Nepavyko įkelti žanrų', failedSongs: 'Nepavyko įkelti dainų',
+        failedYouTube: 'Nepavyko ieškoti YouTube', failedQueue: 'Nepavyko įkelti eilės',
+        noArtists: 'Atlikėjų nerasta', addMusic: 'Įkelkite muzikos į biblioteką',
+        noAlbums: 'Albumų nerasta', noGenres: 'Žanrų nerasta', noSongs: 'Dainų nerasta',
+        noResults: 'Nieko nerasta', queueEmpty: 'Eilė tuščia', addFromLibrary: 'Pridėkite dainų iš bibliotekos',
+        unknown: 'Nežinoma', unknownArtist: 'Nežinomas atlikėjas', unknownYear: 'Metai nežinomi',
+        addToQueue: 'Į eilę', remove: 'Pašalinti', cancel: 'Atšaukti', removeAsk: 'Pašalinti iš eilės',
+        nSongs: { one: 'daina', few: 'dainos', other: 'dainų' }, nAlbums: { one: 'albumas', few: 'albumai', other: 'albumų' }
+    }
+};
+
 class JokeboxApp {
     constructor() {
         this.apiBase = '';
         this.currentScreen = 'home';
         this.screenHistory = [];
         this.playerState = {
-            isPlaying: false,
-            currentSong: null,
+            is_playing: false,
+            current_song: null,
             volume: 80,
-            queueLength: 0,
-            credits: 0,
-            progress: 0,
-            duration: 0
+            queue_length: 0,
+            duration: 0,
+            track_token: null,
+            stream_url: null,
+            cooldown_remaining: 0,
+            youtube_available: false
         };
         this.idleTimer = null;
         this.idleTimeout = 300000; // 5 minutes
         this.updateInterval = null;
+        this.lang = I18N[localStorage.getItem('jokebox-lang')] ? localStorage.getItem('jokebox-lang') : 'en';
+
+        // The jukebox screen itself outputs the audio. Local files get their own element so the
+        // visualizer can analyse it; YouTube has no CORS headers, so routing it would mute it.
+        this.localAudio = new Audio();
+        this.ytAudio = new Audio();
+        this.audio = this.localAudio;
+        this.loadedToken = null;
+        [this.localAudio, this.ytAudio].forEach(el => {
+            el.addEventListener('ended', () => el === this.audio && this.reportEnded());
+            el.addEventListener('error', () => el === this.audio && this.reportEnded());
+        });
 
         this.init();
     }
 
     init() {
+        this.setLanguage(this.lang);
         this.setupEventListeners();
         this.startStatusUpdates();
+        this.scheduleGlitch();
         this.resetIdleTimer();
-        this.updateCreditDisplay();
+        this.startVisualizer();
+    }
+
+    // Visualizer: blobs drift, and on local tracks swell with the bass
+    startVisualizer() {
+        const blobs = [...document.querySelectorAll('.viz i')];
+        const ctx = new AudioContext();
+        const hook = () => {
+            // Route only once the context runs: a suspended context would silence the element
+            if (ctx.state !== 'running' || this.analyser) return;
+            const source = ctx.createMediaElementSource(this.localAudio);
+            this.analyser = ctx.createAnalyser();
+            this.analyser.fftSize = 256;
+            source.connect(this.analyser);
+            this.analyser.connect(ctx.destination);
+        };
+        ctx.onstatechange = hook;
+        ctx.resume().catch(() => {});
+        document.addEventListener('pointerdown', () => ctx.resume().catch(() => {}));
+        hook();
+
+        const bins = new Uint8Array(128);
+        let level = 0, avg = 1;
+        const frame = (t) => {
+            requestAnimationFrame(frame);
+            if (this.currentScreen !== 'now-playing') return;
+            let bass = 0;
+            if (this.analyser && this.audio === this.localAudio && !this.audio.paused) {
+                this.analyser.getByteFrequencyData(bins);
+                bass = (bins[1] + bins[2] + bins[3] + bins[4]) / 4;
+            }
+            avg += (bass - avg) * 0.02;
+            const hit = Math.min(1, Math.max(0, bass / (avg + 1) - 1));  // above-average bass = beat
+            level = Math.max(hit, level * 0.9);
+            blobs.forEach((b, i) => {
+                const s = t / 1000 * (0.1 + i * 0.03);
+                b.style.transform = `translate(${Math.sin(s + i * 2) * 30}vmin, ${Math.cos(s * 1.3 + i) * 20}vmin) scale(${1 + level * (0.6 + i * 0.15)})`;
+            });
+        };
+        requestAnimationFrame(frame);
     }
 
     setupEventListeners() {
@@ -56,14 +150,6 @@ class JokeboxApp {
             if (e.key === ' ' || e.key === 'k') {
                 e.preventDefault();
                 this.togglePlay();
-            } else if (e.key === 'ArrowRight' || e.key === 'l') {
-                this.nextSong();
-            } else if (e.key === 'ArrowLeft' || e.key === 'j') {
-                this.previousSong();
-            } else if (e.key === 'ArrowUp') {
-                this.adjustVolume(5);
-            } else if (e.key === 'ArrowDown') {
-                this.adjustVolume(-5);
             } else if (e.key === 'Escape') {
                 this.goBack();
             }
@@ -105,6 +191,7 @@ class JokeboxApp {
 
         this.currentScreen = screenId;
         window.scrollTo(0, 0);
+        this.glitch();
     }
 
     navigateTo(screenId, data = null) {
@@ -126,6 +213,7 @@ class JokeboxApp {
     }
 
     goHome() {
+        this.closeConfirm();
         this.screenHistory = [];
         this.currentData = null;
         this.showScreen('home');
@@ -144,9 +232,9 @@ class JokeboxApp {
             });
 
             if (!response.ok) {
-                if (response.status === 402) {
-                    this.showCreditModal();
-                    throw new Error('Insufficient credits');
+                if (response.status === 429) {
+                    const body = await response.json();
+                    throw new Error(body.detail);
                 }
                 throw new Error(`HTTP ${response.status}`);
             }
@@ -162,23 +250,70 @@ class JokeboxApp {
     // Status Updates
     startStatusUpdates() {
         this.updateStatus();
+        this.updateInterval = setInterval(() => this.updateStatus(), 1000);
     }
 
     async updateStatus() {
         try {
             const status = await this.apiCall('/player/status');
             this.playerState = { ...this.playerState, ...status };
+            this.syncAudio();
             this.updatePlayerUI();
-            this.updateCreditDisplay();
+            this.updateCooldownDisplay();
+            this.updateYouTubeAvailability();
         } catch (error) {
             // Silently fail on status updates
         }
     }
 
-    updatePlayerUI() {
-        const { isPlaying, currentSong, volume, queueLength, progress, duration } = this.playerState;
+    // Kiosk audio output: follow the server's current track, play state and volume
+    syncAudio() {
+        const { track_token, stream_url, is_playing, volume } = this.playerState;
 
-        // Update play button
+        [this.localAudio, this.ytAudio].forEach(el => { el.volume = volume / 100; });
+
+        if (track_token !== this.loadedToken) {
+            this.loadedToken = track_token;
+            const next = stream_url && stream_url.startsWith('/player/stream/youtube') ? this.ytAudio : this.localAudio;
+            if (next !== this.audio) {
+                this.audio.pause();
+                this.audio.removeAttribute('src');
+                this.audio.load();
+                this.audio = next;
+            }
+            if (stream_url) {
+                this.audio.src = stream_url;
+            } else {
+                this.audio.removeAttribute('src');
+                this.audio.load();
+            }
+        }
+
+        if (!stream_url) return;
+        if (is_playing && this.audio.paused) {
+            this.audio.play().catch(() => {});
+        } else if (!is_playing && !this.audio.paused) {
+            this.audio.pause();
+        }
+    }
+
+    async reportEnded() {
+        if (this.loadedToken === null || !this.audio.getAttribute('src')) return;
+        try {
+            await this.apiCall(`/player/ended/${this.loadedToken}`, { method: 'POST' });
+        } catch (error) {
+            // Next status poll retries via the same token
+        }
+        await this.updateStatus();
+    }
+
+    updatePlayerUI() {
+        const { is_playing: isPlaying, current_song: currentSong, queue_length: queueLength } = this.playerState;
+        const progress = this.audio.currentTime;
+        const duration = this.playerState.duration || this.audio.duration || 0;
+
+        // Update play button (hidden when admin turned visitor controls off)
+        document.getElementById('play-btn').style.display = this.playerState.controls_enabled === false ? 'none' : '';
         const playIcon = document.getElementById('play-icon');
         const pauseIcon = document.getElementById('pause-icon');
         if (playIcon && pauseIcon) {
@@ -190,7 +325,7 @@ class JokeboxApp {
         const titleEl = document.getElementById('now-playing-title');
         const artistEl = document.getElementById('now-playing-artist');
         if (titleEl && currentSong) {
-            titleEl.textContent = currentSong.title || 'Unknown';
+            titleEl.textContent = currentSong.title || this.t('unknown');
         }
         if (artistEl && currentSong) {
             artistEl.textContent = currentSong.artist_name || currentSong.artist || '-';
@@ -213,12 +348,6 @@ class JokeboxApp {
             totalTimeEl.textContent = this.formatTime(duration || 0);
         }
 
-        // Update volume
-        const volumeFill = document.getElementById('volume-fill');
-        if (volumeFill) {
-            volumeFill.style.width = `${volume}%`;
-        }
-
         // Update queue badge
         const queueBadge = document.getElementById('queue-badge');
         if (queueBadge) {
@@ -229,27 +358,34 @@ class JokeboxApp {
         // Update album art
         const albumArt = document.getElementById('now-playing-art');
         if (albumArt && currentSong) {
-            if (currentSong.album?.cover_art || currentSong.cover_art) {
-                const coverUrl = currentSong.album?.cover_art || currentSong.cover_art;
-                albumArt.innerHTML = `<img src="${coverUrl}" alt="Album Art">`;
-            } else {
-                albumArt.innerHTML = '<div class="album-art-placeholder">🎵</div>';
-            }
+            albumArt.innerHTML = this.cover(currentSong.album?.cover_art || currentSong.cover_art, currentSong.artist_name || currentSong.artist || currentSong.title, false);
         }
     }
 
-    updateCreditDisplay() {
-        const creditCount = document.getElementById('credit-count');
-        if (creditCount) {
-            creditCount.textContent = this.playerState.credits || 0;
+    // Offline kiosk: only offer YouTube while the server can reach it
+    updateYouTubeAvailability() {
+        const available = this.playerState.youtube_available;
+        document.getElementById('tile-youtube').style.display = available ? '' : 'none';
+        if (!available && this.currentScreen === 'youtube') {
+            this.hideKeyboard();
+            this.goHome();
+        }
+    }
+
+    updateCooldownDisplay() {
+        const display = document.getElementById('cooldown-display');
+        const remaining = this.playerState.cooldown_remaining;
+        if (display) {
+            display.textContent = remaining > 0 ? `⏳ ${remaining}s` : this.t('pickTrack');
         }
     }
 
     // Player Controls
     async playSong(songId) {
+        if (this.playerState.current_song) return this.queueSong(songId);  // the server queues it anyway
         try {
             const result = await this.apiCall(`/player/play/${songId}`, { method: 'POST' });
-            this.showToast(`Playing: ${result.song?.title}`, 'success');
+            this.showToast(`${this.t('playing')}: ${result.song?.title}`, 'success');
             this.showNowPlaying();
             await this.updateStatus();
         } catch (error) {
@@ -260,7 +396,7 @@ class JokeboxApp {
     async queueSong(songId) {
         try {
             const result = await this.apiCall(`/player/queue/${songId}`, { method: 'POST' });
-            this.showToast(`Added to queue: ${result.song?.title}`, 'success');
+            this.showToast(`${this.t('addedToQueue')}: ${result.song?.title}`, 'success');
             await this.updateStatus();
         } catch (error) {
             // Error handled in apiCall
@@ -268,7 +404,7 @@ class JokeboxApp {
     }
 
     async togglePlay() {
-        if (this.playerState.isPlaying) {
+        if (this.playerState.is_playing) {
             await this.apiCall('/player/pause', { method: 'POST' });
         } else {
             await this.apiCall('/player/resume', { method: 'POST' });
@@ -283,27 +419,6 @@ class JokeboxApp {
 
     async stop() {
         await this.apiCall('/player/stop', { method: 'POST' });
-        await this.updateStatus();
-    }
-
-    async nextSong() {
-        await this.apiCall('/player/next', { method: 'POST' });
-        await this.updateStatus();
-    }
-
-    async previousSong() {
-        await this.apiCall('/player/previous', { method: 'POST' });
-        await this.updateStatus();
-    }
-
-    async adjustVolume(delta) {
-        const newVolume = Math.max(0, Math.min(100, this.playerState.volume + delta));
-        await this.apiCall(`/player/volume/${newVolume}`, { method: 'POST' });
-        await this.updateStatus();
-    }
-
-    async setVolume(volume) {
-        await this.apiCall(`/player/volume/${volume}`, { method: 'POST' });
         await this.updateStatus();
     }
 
@@ -324,8 +439,8 @@ class JokeboxApp {
                 grid.innerHTML = `
                     <div class="empty-state">
                         <div class="empty-state-icon">🎤</div>
-                        <div class="empty-state-text">No artists found</div>
-                        <div class="empty-state-subtext">Add music to the library</div>
+                        <div class="empty-state-text">${this.t('noArtists')}</div>
+                        <div class="empty-state-subtext">${this.t('addMusic')}</div>
                     </div>
                 `;
                 return;
@@ -334,19 +449,16 @@ class JokeboxApp {
             grid.innerHTML = artists.map(artist => `
                 <div class="item-card" onclick="app.showArtistDetail(${artist.id})">
                     <div class="item-cover">
-                        ${artist.cover_art
-                    ? `<img src="${artist.cover_art}" alt="${artist.name}" loading="lazy">`
-                    : '🎤'
-                }
+                        ${this.cover(artist.cover_art, artist.name)}
                     </div>
                     <div class="item-info">
                         <div class="item-title">${this.escapeHtml(artist.name)}</div>
-                        <div class="item-subtitle">${artist.song_count || 0} songs</div>
+                        <div class="item-subtitle">${this.count(artist.song_count || 0, 'nSongs')}</div>
                     </div>
                 </div>
             `).join('');
         } catch (error) {
-            grid.innerHTML = '<div class="empty-state">Failed to load artists</div>';
+            grid.innerHTML = `<div class="empty-state">${this.t('failedArtists')}</div>`;
         }
     }
 
@@ -365,14 +477,11 @@ class JokeboxApp {
             // Update header
             document.getElementById('artist-detail-header').innerHTML = `
                 <div class="detail-cover">
-                    ${artist.cover_art
-                    ? `<img src="${artist.cover_art}" alt="${artist.name}">`
-                    : '🎤'
-                }
+                    ${this.cover(artist.cover_art, artist.name, false)}
                 </div>
                 <div class="detail-info">
                     <div class="detail-title">${this.escapeHtml(artist.name)}</div>
-                    <div class="detail-subtitle">${artist.song_count || 0} songs • ${artist.album_count || 0} albums</div>
+                    <div class="detail-subtitle">${this.count(artist.song_count || 0, 'nSongs')} • ${this.count(artist.album_count || 0, 'nAlbums')}</div>
                 </div>
             `;
 
@@ -380,14 +489,11 @@ class JokeboxApp {
             document.getElementById('artist-albums').innerHTML = albums.map(album => `
                 <div class="item-card" onclick="app.showAlbumDetail(${album.id})">
                     <div class="item-cover">
-                        ${album.cover_art
-                    ? `<img src="${album.cover_art}" alt="${album.title}" loading="lazy">`
-                    : '💿'
-                }
+                        ${this.cover(album.cover_art, album.title)}
                     </div>
                     <div class="item-info">
                         <div class="item-title">${this.escapeHtml(album.title)}</div>
-                        <div class="item-subtitle">${album.year || 'Unknown year'} • ${album.song_count || 0} songs</div>
+                        <div class="item-subtitle">${album.year || this.t('unknownYear')} • ${this.count(album.song_count || 0, 'nSongs')}</div>
                     </div>
                 </div>
             `).join('');
@@ -396,7 +502,7 @@ class JokeboxApp {
             document.getElementById('artist-songs').innerHTML = this.renderSongList(songs);
 
         } catch (error) {
-            this.showToast('Failed to load artist', 'error');
+            this.showToast(this.t('failedArtist'), 'error');
         }
     }
 
@@ -424,7 +530,7 @@ class JokeboxApp {
                 grid.innerHTML = `
                     <div class="empty-state">
                         <div class="empty-state-icon">💿</div>
-                        <div class="empty-state-text">No albums found</div>
+                        <div class="empty-state-text">${this.t('noAlbums')}</div>
                     </div>
                 `;
                 return;
@@ -433,19 +539,16 @@ class JokeboxApp {
             grid.innerHTML = albums.map(album => `
                 <div class="item-card" onclick="app.showAlbumDetail(${album.id})">
                     <div class="item-cover">
-                        ${album.cover_art
-                    ? `<img src="${album.cover_art}" alt="${album.title}" loading="lazy">`
-                    : '💿'
-                }
+                        ${this.cover(album.cover_art, album.title)}
                     </div>
                     <div class="item-info">
                         <div class="item-title">${this.escapeHtml(album.title)}</div>
-                        <div class="item-subtitle">${this.escapeHtml(album.artist_name || 'Unknown Artist')}</div>
+                        <div class="item-subtitle">${this.escapeHtml(album.artist_name || this.t('unknownArtist'))}</div>
                     </div>
                 </div>
             `).join('');
         } catch (error) {
-            grid.innerHTML = '<div class="empty-state">Failed to load albums</div>';
+            grid.innerHTML = `<div class="empty-state">${this.t('failedAlbums')}</div>`;
         }
     }
 
@@ -462,22 +565,19 @@ class JokeboxApp {
 
             document.getElementById('album-detail-header').innerHTML = `
                 <div class="detail-cover">
-                    ${album.cover_art
-                    ? `<img src="${album.cover_art}" alt="${album.title}">`
-                    : '💿'
-                }
+                    ${this.cover(album.cover_art, album.title, false)}
                 </div>
                 <div class="detail-info">
                     <div class="detail-title">${this.escapeHtml(album.title)}</div>
-                    <div class="detail-subtitle">${this.escapeHtml(album.artist_name || 'Unknown Artist')}</div>
-                    <div class="detail-meta">${album.year || ''} • ${songs.length} songs</div>
+                    <div class="detail-subtitle">${this.escapeHtml(album.artist_name || this.t('unknownArtist'))}</div>
+                    <div class="detail-meta">${album.year || ''} • ${this.count(songs.length, 'nSongs')}</div>
                 </div>
             `;
 
             document.getElementById('album-songs').innerHTML = this.renderSongList(songs);
 
         } catch (error) {
-            this.showToast('Failed to load album', 'error');
+            this.showToast(this.t('failedAlbum'), 'error');
         }
     }
 
@@ -494,7 +594,7 @@ class JokeboxApp {
                 grid.innerHTML = `
                     <div class="empty-state">
                         <div class="empty-state-icon">🎸</div>
-                        <div class="empty-state-text">No genres found</div>
+                        <div class="empty-state-text">${this.t('noGenres')}</div>
                     </div>
                 `;
                 return;
@@ -502,15 +602,15 @@ class JokeboxApp {
 
             grid.innerHTML = genres.map(genre => `
                 <div class="item-card" onclick="app.showGenreSongs(${genre.id}, '${this.escapeHtml(genre.name)}')">
-                    <div class="item-cover">🎸</div>
+                    <div class="item-cover">${this.cover(null, genre.name)}</div>
                     <div class="item-info">
                         <div class="item-title">${this.escapeHtml(genre.name)}</div>
-                        <div class="item-subtitle">${genre.song_count || 0} songs</div>
+                        <div class="item-subtitle">${this.count(genre.song_count || 0, 'nSongs')}</div>
                     </div>
                 </div>
             `).join('');
         } catch (error) {
-            grid.innerHTML = '<div class="empty-state">Failed to load genres</div>';
+            grid.innerHTML = `<div class="empty-state">${this.t('failedGenres')}</div>`;
         }
     }
 
@@ -525,7 +625,7 @@ class JokeboxApp {
             const songs = await this.apiCall(`/library/genres/${genreId}/songs?limit=100`);
             list.innerHTML = this.renderSongList(songs);
         } catch (error) {
-            list.innerHTML = '<div class="empty-state">Failed to load songs</div>';
+            list.innerHTML = `<div class="empty-state">${this.t('failedSongs')}</div>`;
         }
     }
 
@@ -542,7 +642,7 @@ class JokeboxApp {
             const songs = await this.apiCall(`/library/songs?limit=100${search ? `&search=${encodeURIComponent(search)}` : ''}`);
             list.innerHTML = this.renderSongList(songs);
         } catch (error) {
-            list.innerHTML = '<div class="empty-state">Failed to load songs</div>';
+            list.innerHTML = `<div class="empty-state">${this.t('failedSongs')}</div>`;
         }
     }
 
@@ -555,21 +655,21 @@ class JokeboxApp {
             return `
                 <div class="empty-state">
                     <div class="empty-state-icon">🎵</div>
-                    <div class="empty-state-text">No songs found</div>
+                    <div class="empty-state-text">${this.t('noSongs')}</div>
                 </div>
             `;
         }
 
         return songs.map((song, index) => `
-            <div class="song-item ${this.playerState.currentSong?.id === song.id ? 'playing' : ''}" data-song-id="${song.id}">
+            <div class="song-item ${this.playerState.current_song?.id === song.id ? 'playing' : ''}" data-song-id="${song.id}">
                 <div class="song-number">${song.track_number || index + 1}</div>
                 <div class="song-details" onclick="app.playSong(${song.id})">
                     <div class="song-title">${this.escapeHtml(song.title)}</div>
-                    <div class="song-artist">${this.escapeHtml(song.artist_name || song.artist || 'Unknown Artist')}</div>
+                    <div class="song-artist">${this.escapeHtml(song.artist_name || song.artist || this.t('unknownArtist'))}</div>
                 </div>
                 <div class="song-duration">${this.formatTime(song.duration)}</div>
                 <div class="song-actions">
-                    <button class="song-action-btn" onclick="event.stopPropagation(); app.queueSong(${song.id})" title="Add to queue">
+                    <button class="song-action-btn" onclick="event.stopPropagation(); app.queueSong(${song.id})" title="${this.t('addToQueue')}">
                         <svg viewBox="0 0 24 24" fill="currentColor">
                             <path d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z"/>
                         </svg>
@@ -604,7 +704,7 @@ class JokeboxApp {
                 list.innerHTML = `
                     <div class="empty-state">
                         <div class="empty-state-icon">📺</div>
-                        <div class="empty-state-text">No results found</div>
+                        <div class="empty-state-text">${this.t('noResults')}</div>
                     </div>
                 `;
                 return;
@@ -624,7 +724,7 @@ class JokeboxApp {
                     </div>
                     <div class="song-duration">${this.formatTime(video.duration)}</div>
                     <div class="song-actions">
-                        <button class="song-action-btn" onclick="event.stopPropagation(); app.queueYouTube('${video.video_id}', '${this.escapeHtml(video.title)}')" title="Add to queue">
+                        <button class="song-action-btn" onclick="event.stopPropagation(); app.queueYouTube('${video.video_id}', '${this.escapeHtml(video.title)}')" title="${this.t('addToQueue')}">
                             <svg viewBox="0 0 24 24" fill="currentColor">
                                 <path d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z"/>
                             </svg>
@@ -633,14 +733,15 @@ class JokeboxApp {
                 </div>
             `).join('');
         } catch (error) {
-            list.innerHTML = '<div class="empty-state">Failed to search YouTube</div>';
+            list.innerHTML = `<div class="empty-state">${this.t('failedYouTube')}</div>`;
         }
     }
 
     async playYouTube(videoId, title) {
+        if (this.playerState.current_song) return this.queueYouTube(videoId, title);
         try {
             const result = await this.apiCall(`/youtube/play/${videoId}`, { method: 'POST' });
-            this.showToast(`Playing: ${result.song?.title || title}`, 'success');
+            this.showToast(`${this.t('playing')}: ${result.song?.title || title}`, 'success');
             this.showNowPlaying();
             await this.updateStatus();
         } catch (error) {
@@ -651,7 +752,7 @@ class JokeboxApp {
     async queueYouTube(videoId, title) {
         try {
             const result = await this.apiCall(`/youtube/queue/${videoId}`, { method: 'POST' });
-            this.showToast(`Added to queue: ${result.song?.title || title}`, 'success');
+            this.showToast(`${this.t('addedToQueue')}: ${result.song?.title || title}`, 'success');
             await this.updateStatus();
         } catch (error) {
             // Error handled in apiCall
@@ -661,22 +762,24 @@ class JokeboxApp {
     // Queue
     async showQueue() {
         this.navigateTo('queue');
-        await this.loadQueue();
+        await this.loadQueue(true);
     }
 
-    async loadQueue() {
+    async loadQueue(fill = false) {
         const list = document.getElementById('queue-list');
 
         try {
-            const result = await this.apiCall('/player/queue');
-            const queue = result.queue || [];
+            // Opening the screen fills an empty queue (the server decides) with similar tracks; removing the last one doesn't
+            const empty = fill && this.playerState.current_song;
+            const result = await this.apiCall(empty ? '/player/fill' : '/player/queue', { method: empty ? 'POST' : 'GET' });
+            const queue = this.queueItems = result.queue || [];
 
             if (queue.length === 0) {
                 list.innerHTML = `
                     <div class="empty-state">
                         <div class="empty-state-icon">📋</div>
-                        <div class="empty-state-text">Queue is empty</div>
-                        <div class="empty-state-subtext">Add songs from the library</div>
+                        <div class="empty-state-text">${this.t('queueEmpty')}</div>
+                        <div class="empty-state-subtext">${this.t('addFromLibrary')}</div>
                     </div>
                 `;
                 return;
@@ -687,11 +790,11 @@ class JokeboxApp {
                     <div class="song-number">${index + 1}</div>
                     <div class="song-details">
                         <div class="song-title">${this.escapeHtml(item.title)}</div>
-                        <div class="song-artist">${this.escapeHtml(item.artist || 'Unknown')}</div>
+                        <div class="song-artist">${this.escapeHtml(item.artist || this.t('unknown'))}</div>
                     </div>
                     <div class="song-duration">${this.formatTime(item.duration)}</div>
                     <div class="song-actions">
-                        <button class="song-action-btn" onclick="app.removeFromQueue(${index})" title="Remove">
+                        <button class="song-action-btn" onclick="app.askRemove(${index})" title="${this.t('remove')}">
                             <svg viewBox="0 0 24 24" fill="currentColor">
                                 <path d="M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/>
                             </svg>
@@ -700,24 +803,32 @@ class JokeboxApp {
                 </div>
             `).join('');
         } catch (error) {
-            list.innerHTML = '<div class="empty-state">Failed to load queue</div>';
+            list.innerHTML = `<div class="empty-state">${this.t('failedQueue')}</div>`;
         }
     }
 
-    async clearQueue() {
+    askRemove(index) {
+        const item = this.queueItems[index];
+        this.pendingRemove = { index, songId: item.song_id };
+        document.getElementById('confirm-text').textContent = `${this.t('removeAsk')}: ${item.title}?`;
+        document.getElementById('confirm').style.display = 'flex';
+    }
+
+    closeConfirm() {
+        this.pendingRemove = null;
+        document.getElementById('confirm').style.display = 'none';
+    }
+
+    async confirmRemove() {
+        const pending = this.pendingRemove;
+        this.closeConfirm();
+        if (!pending) return;
         try {
-            await this.apiCall('/player/queue', { method: 'DELETE' });
-            this.showToast('Queue cleared', 'success');
-            await this.loadQueue();
-            await this.updateStatus();
+            await this.apiCall(`/player/queue/${pending.index}?song_id=${pending.songId}`, { method: 'DELETE' });
         } catch (error) {
             // Error handled in apiCall
         }
-    }
-
-    async removeFromQueue(position) {
         try {
-            await this.apiCall(`/player/queue/${position}`, { method: 'DELETE' });
             await this.loadQueue();
             await this.updateStatus();
         } catch (error) {
@@ -730,17 +841,6 @@ class JokeboxApp {
         this.showScreen('now-playing');
         document.querySelectorAll('.nav-btn').forEach(btn => btn.classList.remove('active'));
         document.querySelectorAll('.nav-btn')[1].classList.add('active');
-    }
-
-    // Credit Modal
-    showCreditModal() {
-        const modal = document.getElementById('credit-modal');
-        modal.classList.add('active');
-    }
-
-    closeCreditModal() {
-        const modal = document.getElementById('credit-modal');
-        modal.classList.remove('active');
     }
 
     // On-Screen Keyboard
@@ -780,6 +880,47 @@ class JokeboxApp {
         this.searchYouTube();
     }
 
+    // CRT glitch bursts: on screen changes and at random moments
+    glitch() {
+        const app = document.getElementById('app');
+        app.classList.remove('glitching');
+        void app.offsetWidth; // restart the animation
+        app.classList.add('glitching');
+        clearTimeout(this.glitchTimer);
+        this.glitchTimer = setTimeout(() => app.classList.remove('glitching'), 300);
+    }
+
+    scheduleGlitch() {
+        setTimeout(() => {
+            this.glitch();
+            this.scheduleGlitch();
+        }, 4000 + Math.random() * 8000);
+    }
+
+    // Language
+    t(key) {
+        return I18N[this.lang][key] ?? I18N.en[key];
+    }
+
+    count(n, key) {
+        const forms = this.t(key);
+        return `${n} ${forms[new Intl.PluralRules(this.lang).select(n)] ?? forms.other}`;
+    }
+
+    setLanguage(lang) {
+        this.lang = lang;
+        localStorage.setItem('jokebox-lang', lang);
+        document.documentElement.lang = lang;
+        document.querySelectorAll('[data-i18n]').forEach(el => {
+            el.textContent = this.t(el.dataset.i18n);
+            // Button labels carry a copy of their text for the press glitch
+            if (el.closest('button')) el.dataset.g = el.textContent;
+        });
+        document.querySelectorAll('[data-i18n-placeholder]').forEach(el => el.placeholder = this.t(el.dataset.i18nPlaceholder));
+        document.querySelectorAll('.lang-btn').forEach(btn => btn.classList.toggle('active', btn.dataset.lang === lang));
+        this.updateCooldownDisplay();
+    }
+
     // Utilities
     showToast(message, type = 'info') {
         const toast = document.getElementById('toast');
@@ -805,6 +946,13 @@ class JokeboxApp {
         const mins = Math.floor(seconds / 60);
         const secs = Math.floor(seconds % 60);
         return `${mins}:${secs.toString().padStart(2, '0')}`;
+    }
+
+    // Album/artist art, or a generated cover showing the name's first letter
+    cover(src, name, lazy = true) {
+        if (src) return `<img src="${src}" alt="${this.escapeHtml(name)}"${lazy ? ' loading="lazy"' : ''}>`;
+        const letter = this.escapeHtml((name || '').match(/[\p{L}\p{N}]/u)?.[0]?.toUpperCase() || 'K');
+        return `<div class="cover-ph" data-letter="${letter}">${letter}</div>`;
     }
 
     escapeHtml(text) {

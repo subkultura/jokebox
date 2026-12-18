@@ -1,5 +1,8 @@
 import os
 import re
+import socket
+import threading
+import time
 import logging
 from typing import List, Optional, Dict
 import yt_dlp
@@ -8,6 +11,8 @@ from ..models.schemas import YouTubeVideo
 
 logger = logging.getLogger(__name__)
 settings = get_settings()
+
+ONLINE_CHECK_INTERVAL = 30  # seconds between internet checks
 
 
 def _convert_json_cookies_to_netscape(json_path: str) -> str:
@@ -37,6 +42,10 @@ def _convert_json_cookies_to_netscape(json_path: str) -> str:
 
 class YouTubeService:
     def __init__(self):
+        self.online = False
+        if settings.YOUTUBE_ENABLED:
+            threading.Thread(target=self._watch_connection, daemon=True).start()
+
         self.ydl_opts = {
             'format': settings.YOUTUBE_AUDIO_QUALITY,
             'extractaudio': True,
@@ -59,6 +68,24 @@ class YouTubeService:
             self.ydl_opts['cookies'] = cookie_file
             self.search_opts['cookies'] = True
             logger.info(f"Using YouTube cookies from {cookie_file}")
+
+    def _watch_connection(self):
+        """Keep self.online current so YouTube is only offered when it can be reached"""
+        while True:
+            try:
+                socket.create_connection(("www.youtube.com", 443), timeout=3).close()
+                online = True
+            except OSError:
+                online = False
+            if online != self.online:
+                logger.info(f"YouTube {'reachable' if online else 'unreachable'}")
+            self.online = online
+            time.sleep(ONLINE_CHECK_INTERVAL)
+
+    @property
+    def available(self) -> bool:
+        """YouTube is enabled and the internet is reachable"""
+        return settings.YOUTUBE_ENABLED and self.online
 
     def search(self, query: str, max_results: int = 10) -> List[YouTubeVideo]:
         """Search YouTube for videos"""

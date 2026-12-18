@@ -1,5 +1,7 @@
 import os
+import re
 import logging
+import threading
 from pathlib import Path
 from typing import List, Optional, Dict
 from mutagen.mp3 import MP3
@@ -53,7 +55,9 @@ class MusicScanner:
                             stats["added"] += 1
                         elif result == "updated":
                             stats["updated"] += 1
+                        db.commit()  # per file: songs show up during long scans (cheap with WAL + synchronous=NORMAL)
                     except Exception as e:
+                        db.rollback()  # a failed flush poisons the session for every later file
                         logger.error(f"Error processing {file_path}: {e}")
 
         # Remove songs that no longer exist
@@ -83,7 +87,7 @@ class MusicScanner:
             return "existing"
 
         # Create or get artist
-        artist_name = metadata.get('artist', 'Unknown Artist')
+        artist_name = metadata['artist'] or 'Unknown Artist'
         artist = db.query(Artist).filter(Artist.name == artist_name).first()
         if not artist:
             artist = Artist(name=artist_name, sort_name=artist_name.lower())
@@ -91,7 +95,7 @@ class MusicScanner:
             db.flush()
 
         # Create or get album
-        album_title = metadata.get('album', 'Unknown Album')
+        album_title = metadata['album'] or 'Unknown Album'
         album = db.query(Album).filter(
             Album.title == album_title,
             Album.artist_id == artist.id
@@ -107,7 +111,7 @@ class MusicScanner:
 
         # Create song
         song = Song(
-            title=metadata.get('title', Path(file_path).stem),
+            title=metadata['title'] or Path(file_path).stem,
             artist_id=artist.id,
             album_id=album.id,
             track_number=metadata.get('track_number'),
@@ -157,7 +161,7 @@ class MusicScanner:
                     metadata['year'] = self._safe_get_tag(audio.tags, 'TDRC') or self._safe_get_tag(audio.tags, 'TYER')
                     track = self._safe_get_tag(audio.tags, 'TRCK')
                     if track:
-                        metadata['track_number'] = int(track.split('/')[0])
+                        metadata['track_number'] = self._parse_track(track)
                     genre = self._safe_get_tag(audio.tags, 'TCON')
                     if genre:
                         metadata['genres'] = [g.strip() for g in str(genre).split(',')]
@@ -171,7 +175,7 @@ class MusicScanner:
                 metadata['year'] = self._safe_get_vorbis(audio, 'date')
                 track = self._safe_get_vorbis(audio, 'tracknumber')
                 if track:
-                    metadata['track_number'] = int(track.split('/')[0])
+                    metadata['track_number'] = self._parse_track(track)
                 metadata['genres'] = audio.get('genre', [])
 
             elif ext == '.ogg':
@@ -183,7 +187,7 @@ class MusicScanner:
                 metadata['year'] = self._safe_get_vorbis(audio, 'date')
                 track = self._safe_get_vorbis(audio, 'tracknumber')
                 if track:
-                    metadata['track_number'] = int(track.split('/')[0])
+                    metadata['track_number'] = self._parse_track(track)
                 metadata['genres'] = audio.get('genre', [])
 
             elif ext in ['.m4a', '.mp4']:
@@ -214,6 +218,11 @@ class MusicScanner:
                 metadata['year'] = None
 
         return metadata
+
+    def _parse_track(self, track):
+        """'3/12' -> 3, vinyl sides like 'B4' -> 4"""
+        match = re.search(r'\d+', str(track))
+        return int(match.group()) if match else None
 
     def _safe_get_tag(self, tags, key):
         """Safely get ID3 tag"""
@@ -315,3 +324,25 @@ def scan_music_library(db):
     """Convenience function to scan the music library"""
     scanner = MusicScanner()
     return scanner.scan_library(db)
+
+
+_scan_lock = threading.Lock()
+
+
+def start_background_scan() -> bool:
+    """Start a library scan in a background thread; False if one is already running"""
+    if not _scan_lock.acquire(blocking=False):
+        return False
+
+    def run():
+        db = SessionLocal()
+        try:
+            logger.info(f"Background scan finished: {scan_music_library(db)}")
+        except Exception:
+            logger.exception("Background scan failed")
+        finally:
+            db.close()
+            _scan_lock.release()
+
+    threading.Thread(target=run, daemon=True).start()
+    return True

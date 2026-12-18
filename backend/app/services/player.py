@@ -3,7 +3,7 @@ import logging
 import threading
 import time
 from typing import Optional, List, Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 
 from ..core.config import get_settings
 from ..models.schemas import SongResponse, PlayerStatus
@@ -25,122 +25,63 @@ class QueueItem:
 
 
 class PlayerService:
+    """Holds playback state; the kiosk browser does the actual audio output."""
+
     def __init__(self):
-        self._vlc = None
-        self.instance = None
-        self.player = None
         self.queue: List[QueueItem] = []
         self.current_item: Optional[QueueItem] = None
         self.is_playing = False
         self.volume = settings.DEFAULT_VOLUME
+        self.track_token = 0
+        self.cooldown = settings.TRACK_COOLDOWN
+        self.controls_enabled = settings.PLAYER_CONTROLS
+        self._last_added: Optional[float] = None
+        self._strikes = 0
         self._callbacks: List[Callable] = []
         self._lock = threading.Lock()
-        self._monitor_thread: Optional[threading.Thread] = None
-        self._stop_monitor = False
 
-    def _ensure_vlc(self):
-        """Lazy-load VLC to allow app startup without it installed."""
-        if self._vlc is not None:
-            return
-        try:
-            # Add custom VLC path to PATH if configured (e.g. scoop installs)
-            if settings.VLC_PATH and os.path.exists(settings.VLC_PATH):
-                vlc_bin = os.path.join(settings.VLC_PATH, 'libvlc.dll')
-                if os.path.exists(vlc_bin):
-                    os.environ.setdefault('PYTHON_VLC_MODULE_PATH', settings.VLC_PATH)
-                    if settings.VLC_PATH not in os.environ.get('PATH', ''):
-                        os.environ['PATH'] = settings.VLC_PATH + os.pathsep + os.environ.get('PATH', '')
-            import vlc
-            self._vlc = vlc
-            self.instance = vlc.Instance('--aout=alsa' if os.name != 'nt' else '')
-            self.player = self.instance.media_player_new()
-            self.player.audio_set_volume(self.volume)
-            self._start_monitor()
-        except Exception as exc:
-            logger.warning("VLC not available: %s", exc)
+    def _start(self, item: Optional[QueueItem]):
+        """Make item the current track (caller holds the lock)"""
+        self.current_item = item
+        self.is_playing = item is not None
+        self.track_token += 1
+        if item:
+            logger.info(f"Now playing: {item.title}")
+            self._notify_callbacks('playing', item)
 
-    def _start_monitor(self):
-        """Start a thread to monitor playback and handle queue"""
-        self._stop_monitor = False
-        self._monitor_thread = threading.Thread(target=self._monitor_loop, daemon=True)
-        self._monitor_thread.start()
+    def _advance(self):
+        """Start the next queued track, or go idle (caller holds the lock)"""
+        self._start(self.queue.pop(0) if self.queue else None)
 
-    def _monitor_loop(self):
-        """Monitor playback state and advance queue"""
-        while not self._stop_monitor:
-            try:
-                if self.is_playing and self.player.get_state() == self._vlc.State.Ended:
-                    self._on_song_end()
+    def cooldown_remaining(self) -> int:
+        """Seconds until another track may be added"""
+        if not self.cooldown or self._last_added is None:
+            return 0
+        return max(0, int(self._last_added + self.cooldown - time.monotonic() + 0.999))
 
-                # Check if we should start next song
-                if not self.is_playing and self.queue:
-                    self._play_next_in_queue()
+    def mark_added(self):
+        """Start the cooldown after a track was played or queued"""
+        self._last_added = time.monotonic()
+        self._strikes = 0
 
-            except Exception as e:
-                logger.error(f"Error in monitor loop: {e}")
-
-            time.sleep(0.5)
-
-    def _on_song_end(self):
-        """Handle song ending"""
-        logger.info("Song ended")
-        self.is_playing = False
-        self.current_item = None
-        self._notify_callbacks('ended')
-
-    def _play_next_in_queue(self):
-        """Play the next song in queue"""
-        self._ensure_vlc()
-        if self._vlc is None:
-            logger.error("Cannot play: VLC not available")
-            return
-        with self._lock:
-            if not self.queue:
-                return
-
-            item = self.queue.pop(0)
-            self.current_item = item
-
-        try:
-            if item.source == 'youtube' and item.youtube_id:
-                # For YouTube, we need to get the audio URL first
-                from ..services.youtube import get_youtube_service
-                yt = get_youtube_service()
-                audio_url = yt.get_audio_url(item.youtube_id)
-
-                if audio_url:
-                    media = self.instance.media_new(audio_url)
-                else:
-                    logger.error(f"Could not get audio URL for YouTube video {item.youtube_id}")
-                    return
-            elif item.file_path and os.path.exists(item.file_path):
-                media = self.instance.media_new(item.file_path)
-            else:
-                logger.error(f"Cannot play song: no valid source")
-                return
-
-            self.player.set_media(media)
-            result = self.player.play()
-
-            if result == 0:
-                self.is_playing = True
-                logger.info(f"Now playing: {item.title}")
-                self._notify_callbacks('playing', item)
-            else:
-                logger.error(f"Failed to start playback")
-                self.is_playing = False
-
-        except Exception as e:
-            logger.error(f"Error playing song: {e}")
-            self.is_playing = False
+    def strike(self) -> int:
+        """Count a pick tried during the cooldown; every 3rd adds another cooldown"""
+        self._strikes += 1
+        if self._strikes % 3 == 0:
+            self._last_added += self.cooldown
+        return self.cooldown_remaining()
 
     def play_song(self, song_id: int, title: str, file_path: Optional[str] = None,
                   youtube_id: Optional[str] = None, source: str = "local",
                   artist: Optional[str] = None, duration: Optional[float] = None,
                   thumbnail: Optional[str] = None) -> bool:
         """Play a song immediately"""
-        # Stop current playback
-        self.stop()
+        if source == 'youtube':
+            if not youtube_id:
+                return False
+        elif not (file_path and os.path.exists(file_path)):
+            logger.error(f"Cannot play song: no valid source")
+            return False
 
         item = QueueItem(
             song_id=song_id,
@@ -152,52 +93,15 @@ class PlayerService:
             duration=duration,
             thumbnail=thumbnail
         )
-
-        self.current_item = item
-
-        self._ensure_vlc()
-        if self._vlc is None:
-            logger.error("Cannot play: VLC not available")
-            return False
-
-        try:
-            if source == 'youtube' and youtube_id:
-                from ..services.youtube import get_youtube_service
-                yt = get_youtube_service()
-                audio_url = yt.get_audio_url(youtube_id)
-
-                if audio_url:
-                    media = self.instance.media_new(audio_url)
-                else:
-                    logger.error(f"Could not get audio URL for YouTube video {youtube_id}")
-                    return False
-            elif file_path and os.path.exists(file_path):
-                media = self.instance.media_new(file_path)
-            else:
-                logger.error(f"Cannot play song: no valid source")
-                return False
-
-            self.player.set_media(media)
-            result = self.player.play()
-
-            if result == 0:
-                self.is_playing = True
-                logger.info(f"Now playing: {title}")
-                self._notify_callbacks('playing', item)
-                return True
-            else:
-                logger.error(f"Failed to start playback")
-                return False
-
-        except Exception as e:
-            logger.error(f"Error playing song: {e}")
-            return False
+        with self._lock:
+            self._start(item)
+        return True
 
     def add_to_queue(self, song_id: int, title: str, file_path: Optional[str] = None,
                      youtube_id: Optional[str] = None, source: str = "local",
                      artist: Optional[str] = None, duration: Optional[float] = None,
                      thumbnail: Optional[str] = None):
-        """Add a song to the queue"""
+        """Add a song to the queue; starts it right away if nothing is playing"""
         item = QueueItem(
             song_id=song_id,
             title=title,
@@ -211,59 +115,50 @@ class PlayerService:
 
         with self._lock:
             self.queue.append(item)
+            if self.current_item is None:
+                self._advance()
 
         logger.info(f"Added to queue: {title}")
         self._notify_callbacks('queued', item)
 
+    def song_ended(self, track_token: int):
+        """Called by the kiosk when a track finishes or fails; stale tokens are ignored"""
+        with self._lock:
+            if track_token == self.track_token:
+                logger.info("Song ended")
+                self._notify_callbacks('ended')
+                self._advance()
+
     def pause(self):
         """Pause playback"""
-        if self.is_playing and self.player:
-            self.player.pause()
+        if self.is_playing:
             self.is_playing = False
             logger.info("Playback paused")
             self._notify_callbacks('paused')
 
     def resume(self):
         """Resume playback"""
-        if not self.is_playing and self.current_item and self.player:
-            self.player.play()
+        if not self.is_playing and self.current_item:
             self.is_playing = True
             logger.info("Playback resumed")
             self._notify_callbacks('resumed')
 
     def stop(self):
         """Stop playback"""
-        if self.player:
-            self.player.stop()
-        self.is_playing = False
-        self.current_item = None
+        with self._lock:
+            self._start(None)
         logger.info("Playback stopped")
         self._notify_callbacks('stopped')
 
     def next_song(self):
         """Skip to next song"""
-        self.stop()
-        self._play_next_in_queue()
-
-    def previous_song(self):
-        """Go to previous song (restart current for now)"""
-        if self.current_item:
-            self.play_song(
-                self.current_item.song_id,
-                self.current_item.title,
-                self.current_item.file_path,
-                self.current_item.youtube_id,
-                self.current_item.source,
-                self.current_item.artist,
-                self.current_item.duration
-            )
+        with self._lock:
+            self._advance()
 
     def set_volume(self, volume: int):
         """Set volume (0-100)"""
         volume = max(0, min(100, volume))
         self.volume = volume
-        if self.player:
-            self.player.audio_set_volume(volume)
         logger.info(f"Volume set to {volume}")
         self._notify_callbacks('volume', volume)
 
@@ -271,37 +166,15 @@ class PlayerService:
         """Get current volume"""
         return self.volume
 
-    def get_progress(self) -> Optional[float]:
-        """Get current playback position in seconds"""
-        if self.is_playing and self.player:
-            return self.player.get_time() / 1000.0
-        return None
-
-    def get_duration(self) -> Optional[float]:
-        """Get current song duration in seconds"""
-        if self.current_item:
-            return self.current_item.duration
-        return None
-
-    def seek(self, position: float):
-        """Seek to position in seconds"""
-        if self.is_playing and self.player:
-            self.player.set_time(int(position * 1000))
-
-    def clear_queue(self):
-        """Clear the queue"""
+    def remove_from_queue(self, position: int, song_id: int) -> bool:
+        """Remove item from queue by position, only if it is still song_id (the queue may have moved on)"""
         with self._lock:
-            self.queue.clear()
-        logger.info("Queue cleared")
-        self._notify_callbacks('queue_cleared')
-
-    def remove_from_queue(self, position: int):
-        """Remove item from queue by position"""
-        with self._lock:
-            if 0 <= position < len(self.queue):
+            if 0 <= position < len(self.queue) and self.queue[position].song_id == song_id:
                 item = self.queue.pop(position)
                 logger.info(f"Removed from queue: {item.title}")
                 self._notify_callbacks('removed', item)
+                return True
+        return False
 
     def get_queue(self) -> List[QueueItem]:
         """Get current queue"""
@@ -310,27 +183,33 @@ class PlayerService:
 
     def get_status(self) -> PlayerStatus:
         """Get current player status"""
-        progress = self.get_progress()
-        duration = self.get_duration()
-
+        item = self.current_item
         current_song = None
-        if self.current_item:
+        stream_url = None
+        if item:
             current_song = SongResponse(
-                id=self.current_item.song_id,
-                title=self.current_item.title,
-                artist_name=self.current_item.artist,
-                source=self.current_item.source,
-                duration=self.current_item.duration,
-                thumbnail=self.current_item.thumbnail
+                id=item.song_id,
+                title=item.title,
+                artist_name=item.artist,
+                source=item.source,
+                duration=item.duration,
+                thumbnail=item.thumbnail
             )
+            if item.source == 'youtube':
+                stream_url = f"/player/stream/youtube/{item.youtube_id}"
+            else:
+                stream_url = f"/player/stream/local/{item.song_id}"
 
         return PlayerStatus(
             is_playing=self.is_playing,
             current_song=current_song,
             volume=self.volume,
             queue_length=len(self.queue),
-            progress=progress,
-            duration=duration
+            duration=item.duration if item else None,
+            track_token=self.track_token,
+            stream_url=stream_url,
+            cooldown_remaining=self.cooldown_remaining(),
+            controls_enabled=self.controls_enabled
         )
 
     def register_callback(self, callback: Callable):
@@ -349,13 +228,6 @@ class PlayerService:
                 callback(event, data)
             except Exception as e:
                 logger.error(f"Error in callback: {e}")
-
-    def shutdown(self):
-        """Clean up resources"""
-        self._stop_monitor = True
-        self.stop()
-        if self._monitor_thread and self._monitor_thread.is_alive():
-            self._monitor_thread.join(timeout=2)
 
 
 # Singleton instance

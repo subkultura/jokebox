@@ -1,12 +1,12 @@
 # 🎵 Jokebox
 
-A web-browser jukebox for Raspberry Pi with coin acceptor support. Built with FastAPI, VLC, and a touch-optimized frontend.
+A web-browser jukebox with a touchscreen kiosk. Built with FastAPI and a touch-optimized frontend; the kiosk browser plays the audio.
 
 ## Features
 
 - 🎵 **Local Music Library** - Scan and play your local music collection
 - 📺 **YouTube Integration** - Search and play YouTube videos
-- 🪙 **Credit System** - Coin-operated with GPIO support for Raspberry Pi
+- ⏳ **Track Cooldown** - Configurable wait between added tracks
 - 🖐️ **Touch Optimized** - Designed for touchscreen kiosks
 - 🎨 **Beautiful UI** - Dark theme with album art support
 - 📱 **Responsive** - Works on any screen size
@@ -16,9 +16,8 @@ A web-browser jukebox for Raspberry Pi with coin acceptor support. Built with Fa
 
 ### Prerequisites
 
-- Python 3.13+
-- VLC Media Player
-- (Optional) Raspberry Pi with GPIO coin acceptor
+- Python 3.13+ on the server (Linux, macOS or modern Windows)
+- A kiosk browser on the same machine that plays the audio (e.g. Chromium)
 
 ### Installation
 
@@ -45,7 +44,7 @@ A web-browser jukebox for Raspberry Pi with coin acceptor support. Built with Fa
    python -m uvicorn backend.app.main:app --host 0.0.0.0 --port 8000
    ```
 
-6. Open your browser to `http://localhost:8000`
+6. Open the kiosk at `http://localhost:8000/`. The page outputs the audio itself.
 
 ## Configuration
 
@@ -54,9 +53,8 @@ Edit `.env` file to customize:
 | Setting | Description | Default |
 |---------|-------------|---------|
 | `MUSIC_DIR` | Path to your music files | `./music` |
-| `FREE_PLAY` | Disable credit system | `false` |
-| `GPIO_ENABLED` | Enable Raspberry Pi GPIO | `false` |
-| `COIN_PIN` | GPIO pin for coin acceptor | `17` |
+| `TRACK_COOLDOWN` | Seconds before another track can be added (`0` disables) | `60` |
+| `PLAYER_CONTROLS` | Let visitors pause/resume | `true` |
 | `YOUTUBE_ENABLED` | Enable YouTube search | `true` |
 | `ADMIN_PASSWORD` | Admin panel password | `admin` |
 | `KIOSK_MODE` | Enable kiosk restrictions | `true` |
@@ -69,6 +67,11 @@ Edit `.env` file to customize:
 3. The scanner will automatically extract metadata and cover art
 4. Trigger a scan from the admin panel or restart the server
 
+## Offline Use
+
+Run the backend and the kiosk browser on the same machine; it needs no internet connection.
+Local music always plays. The YouTube tile only shows while the machine can reach youtube.com (checked every 30 seconds).
+
 ## Raspberry Pi Setup
 
 ### Hardware
@@ -76,8 +79,6 @@ Edit `.env` file to customize:
 - Raspberry Pi 3/4/5
 - Touchscreen display
 - Audio HAT or USB sound card
-- Coin acceptor (connected to GPIO pin 17)
-- Optional: Physical button (GPIO pin 27)
 
 ### Software Setup
 
@@ -86,13 +87,10 @@ Edit `.env` file to customize:
 sudo apt update && sudo apt upgrade -y
 
 # Install required packages
-sudo apt install -y python3-pip python3-venv vlc
+sudo apt install -y python3-pip python3-venv
 
 # Enable SPI/I2C if needed for audio HAT
 # (Follow your HAT manufacturer's instructions)
-
-# For GPIO support
-sudo apt install -y python3-rpi.gpio
 
 # Create service for auto-start
 sudo tee /etc/systemd/system/jokebox.service > /dev/null <<EOF
@@ -131,7 +129,7 @@ cat > ~/.config/lxsession/LXDE-pi/autostart <<EOF
 @pcmanfm --desktop --profile LXDE-pi
 @xscreensaver -no-splash
 @unclutter -idle 0.1 -root
-@chromium-browser --kiosk --app=http://localhost:8000 --no-first-run --no-default-browser-check --disable-infobars
+@chromium-browser --kiosk --app=http://localhost:8000/ --autoplay-policy=no-user-gesture-required --no-first-run --no-default-browser-check --disable-infobars
 EOF
 ```
 
@@ -156,15 +154,17 @@ EOF
 - `POST /youtube/search` - Search YouTube
 - `POST /youtube/play/{video_id}` - Play YouTube video
 
-### Credits
-- `GET /credits/` - Get credit balance
-- `POST /credits/add` - Add credits
-- `POST /credits/simulate` - Simulate coin insertion
+- `GET /player/stream/local/{song_id}` - Audio file for the kiosk
+- `GET /player/stream/youtube/{video_id}` - Redirect to the YouTube audio stream
+- `POST /player/ended/{track_token}` - Kiosk reports the track finished
 
 ### Admin
 - `GET /admin/stats` - Get statistics
 - `POST /admin/scan` - Trigger library scan
 - `POST /admin/volume` - Set volume
+- `POST /admin/cooldown` - Set track cooldown
+- `POST /admin/controls` - Enable/disable visitor pause/resume
+- `POST /admin/next` - Skip to the next queued song
 - `POST /admin/shutdown` - Shutdown system
 
 ## Project Structure
@@ -181,7 +181,6 @@ jokebox/
 │   ├── css/
 │   ├── js/
 │   └── assets/
-├── hardware/              # GPIO handlers
 ├── music/                 # Music files
 ├── start.sh               # Linux startup
 ├── start.bat              # Windows startup
@@ -201,21 +200,8 @@ amixer cset numid=3 1
 amixer cset numid=3 2
 ```
 
-### VLC not found
-```bash
-# Linux
-sudo apt install vlc
-
-# Windows
-# Download from https://www.videolan.org/vlc/
-```
-
-### GPIO permission denied
-```bash
-# Add user to gpio group
-sudo usermod -a -G gpio pi
-# Log out and back in
-```
+### No sound on the kiosk
+Make sure the browser was started with `--autoplay-policy=no-user-gesture-required` (or tap the screen once).
 
 ## License
 
@@ -225,6 +211,5 @@ MIT License - Feel free to use and modify!
 
 Built with:
 - [FastAPI](https://fastapi.tiangolo.com/)
-- [VLC](https://www.videolan.org/vlc/)
 - [yt-dlp](https://github.com/yt-dlp/yt-dlp)
 - [SQLAlchemy](https://www.sqlalchemy.org/)

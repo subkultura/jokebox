@@ -1,0 +1,20 @@
+services:
+  jokebox:
+    build: .
+    restart: unless-stopped
+    ports:
+      - "8000:8000"
+    environment:
+      MUSIC_DIR: /music
+      DATABASE_URL: sqlite:////data/jokebox.db
+    env_file:
+      - path: .env
+        required: false
+    volumes:
+      - ${MUSIC_PATH:-./music}:/music:ro
+      - data:/data
+      - covers:/app/frontend/assets/covers
+
+volumes:
+  data:
+  covers:

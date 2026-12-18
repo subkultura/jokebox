@@ -6,11 +6,18 @@ from ..core.database import get_db
 from ..core.config import get_settings
 from ..models.schemas import YouTubeSearchRequest, YouTubeVideo, SongResponse, SongCreate
 from ..services.youtube import get_youtube_service
-from ..services.credits import get_credit_service
+from ..services.history import record_play
+from .player import check_cooldown
 from ..models.models import Song, Artist, Album
 
 router = APIRouter(prefix="/youtube", tags=["youtube"])
 settings = get_settings()
+
+
+def require_youtube():
+    """Reject YouTube requests when it's disabled or the internet is down"""
+    if not get_youtube_service().available:
+        raise HTTPException(status_code=503, detail="YouTube is not available")
 
 
 @router.post("/search", response_model=List[YouTubeVideo])
@@ -19,8 +26,7 @@ def search_youtube(
     db: Session = Depends(get_db)
 ):
     """Search YouTube for videos"""
-    if not settings.YOUTUBE_ENABLED:
-        raise HTTPException(status_code=400, detail="YouTube is disabled")
+    require_youtube()
 
     yt = get_youtube_service()
     results = yt.search(request.query, max_results=request.max_results or settings.YOUTUBE_MAX_RESULTS)
@@ -33,14 +39,14 @@ def play_youtube(
     video_id: str,
     db: Session = Depends(get_db)
 ):
-    """Play a YouTube video immediately"""
-    if not settings.YOUTUBE_ENABLED:
-        raise HTTPException(status_code=400, detail="YouTube is disabled")
+    """Play a YouTube video now if nothing is playing, otherwise queue it"""
+    from ..services.player import get_player_service
+    if get_player_service().current_item:  # never cut off a playing song
+        return queue_youtube(video_id, db)
 
-    # Check credits
-    credit_service = get_credit_service()
-    if not credit_service.can_play(db):
-        raise HTTPException(status_code=402, detail="Insufficient credits")
+    require_youtube()
+
+    check_cooldown()
 
     # Get video info
     yt = get_youtube_service()
@@ -48,10 +54,6 @@ def play_youtube(
 
     if not info:
         raise HTTPException(status_code=404, detail="Video not found")
-
-    # Use credits
-    if not settings.FREE_PLAY:
-        credit_service.use_credits(db)
 
     # Create or get song record
     song = db.query(Song).filter(Song.youtube_id == video_id).first()
@@ -102,11 +104,10 @@ def play_youtube(
     )
 
     if success:
-        credit_service.record_play(db, song.id, 'youtube')
+        player.mark_added()
+        record_play(db, song.id, 'youtube')
         return {"message": "Playing YouTube video", "song": SongResponse.model_validate(song)}
     else:
-        if not settings.FREE_PLAY:
-            credit_service.add_credits(db, settings.CREDIT_COST_PER_SONG)
         raise HTTPException(status_code=500, detail="Failed to start playback")
 
 
@@ -116,13 +117,9 @@ def queue_youtube(
     db: Session = Depends(get_db)
 ):
     """Add a YouTube video to the queue"""
-    if not settings.YOUTUBE_ENABLED:
-        raise HTTPException(status_code=400, detail="YouTube is disabled")
+    require_youtube()
 
-    # Check credits
-    credit_service = get_credit_service()
-    if not credit_service.can_play(db):
-        raise HTTPException(status_code=402, detail="Insufficient credits")
+    check_cooldown()
 
     # Get video info
     yt = get_youtube_service()
@@ -130,10 +127,6 @@ def queue_youtube(
 
     if not info:
         raise HTTPException(status_code=404, detail="Video not found")
-
-    # Use credits
-    if not settings.FREE_PLAY:
-        credit_service.use_credits(db)
 
     # Create or get song record
     song = db.query(Song).filter(Song.youtube_id == video_id).first()
@@ -178,7 +171,8 @@ def queue_youtube(
         duration=song.duration
     )
 
-    credit_service.record_play(db, song.id, 'youtube')
+    player.mark_added()
+    record_play(db, song.id, 'youtube')
 
     return {"message": "Added to queue", "song": SongResponse.model_validate(song)}
 
@@ -186,8 +180,7 @@ def queue_youtube(
 @router.get("/info/{video_id}")
 def get_video_info(video_id: str):
     """Get info about a YouTube video"""
-    if not settings.YOUTUBE_ENABLED:
-        raise HTTPException(status_code=400, detail="YouTube is disabled")
+    require_youtube()
 
     yt = get_youtube_service()
     info = yt.get_video_info(video_id)

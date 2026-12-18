@@ -174,15 +174,13 @@
         </div>
 
         <div class="card">
-            <h2>🪙 Credit System</h2>
+            <h2>⏳ Track Cooldown</h2>
             <div class="form-group">
-                <label>Current Credits</label>
-                <input type="number" id="credit-amount" value="0" min="0">
+                <label>Seconds between added tracks (0 = off, resets on restart; set TRACK_COOLDOWN in .env to keep)</label>
+                <input type="number" id="cooldown-seconds" value="60" min="0">
             </div>
             <div class="actions">
-                <button onclick="admin.setCredits()">💾 Set Credits</button>
-                <button class="secondary" onclick="admin.addCredits()">➕ Add Credit</button>
-                <button class="secondary" onclick="admin.simulateCoin()">🪙 Simulate Coin</button>
+                <button onclick="admin.setCooldown()">💾 Save Cooldown</button>
             </div>
         </div>
 
@@ -194,8 +192,13 @@
                     oninput="admin.updateVolumeLabel(this.value)">
                 <div id="volume-label">80%</div>
             </div>
+            <div class="form-group">
+                <label><input type="checkbox" id="controls-enabled" onchange="admin.setControls(this.checked)">
+                    Visitors may pause/resume (resets on restart; set PLAYER_CONTROLS in .env to keep)</label>
+            </div>
             <div class="actions">
                 <button onclick="admin.setVolume()">🔊 Set Volume</button>
+                <button class="secondary" onclick="admin.skipSong()">⏭️ Skip</button>
                 <button class="secondary" onclick="admin.stopPlayer()">⏹️ Stop</button>
             </div>
         </div>
@@ -260,6 +263,8 @@
                     document.getElementById('stat-albums').textContent = stats.library.albums;
                     document.getElementById('stat-songs').textContent = stats.library.songs;
                     document.getElementById('stat-plays').textContent = stats.plays.total;
+                    document.getElementById('cooldown-seconds').value = stats.cooldown;
+                    document.getElementById('controls-enabled').checked = stats.controls_enabled;
                     this.log('Stats loaded');
                 } catch (e) {
                     this.log('Error loading stats: ' + e.message);
@@ -269,14 +274,12 @@
             async scanLibrary() {
                 this.log('Scanning library...');
                 try {
-                    const result = await this.apiCall('/admin/scan', { method: 'POST' });
+                    await this.apiCall('/admin/scan', { method: 'POST' });
                     document.getElementById('scan-result').classList.remove('hidden');
                     document.getElementById('scan-result').innerHTML = `
-                        <p>✅ Scan complete!</p>
-                        <p>Added: ${result.stats.added} | Updated: ${result.stats.updated} | Removed: ${result.stats.removed}</p>
+                        <p>✅ Scan started. Large libraries take a while; reload stats to see progress.</p>
                     `;
-                    this.log('Scan complete');
-                    this.loadStats();
+                    this.log('Scan started');
                 } catch (e) {
                     this.log('Scan failed: ' + e.message);
                 }
@@ -286,34 +289,11 @@
                 window.open('/library/stats', '_blank');
             }
 
-            async setCredits() {
-                const amount = parseInt(document.getElementById('credit-amount').value) || 0;
+            async setCooldown() {
+                const seconds = parseInt(document.getElementById('cooldown-seconds').value) || 0;
                 try {
-                    await this.apiCall('/credits/set', {
-                        method: 'POST',
-                        body: JSON.stringify({ amount })
-                    });
-                    this.log(`Credits set to ${amount}`);
-                } catch (e) {
-                    this.log('Error: ' + e.message);
-                }
-            }
-
-            async addCredits() {
-                try {
-                    const result = await this.apiCall('/credits/add', { method: 'POST' });
-                    document.getElementById('credit-amount').value = result.credits;
-                    this.log(`Credits added. Total: ${result.credits}`);
-                } catch (e) {
-                    this.log('Error: ' + e.message);
-                }
-            }
-
-            async simulateCoin() {
-                try {
-                    const result = await this.apiCall('/credits/simulate', { method: 'POST' });
-                    document.getElementById('credit-amount').value = result.credits;
-                    this.log(`Coin simulated. Total: ${result.credits}`);
+                    await this.apiCall(`/admin/cooldown?seconds=${seconds}`, { method: 'POST' });
+                    this.log(`Cooldown set to ${seconds}s`);
                 } catch (e) {
                     this.log('Error: ' + e.message);
                 }
@@ -328,6 +308,24 @@
                 try {
                     await this.apiCall(`/admin/volume?volume=${volume}`, { method: 'POST' });
                     this.log(`Volume set to ${volume}%`);
+                } catch (e) {
+                    this.log('Error: ' + e.message);
+                }
+            }
+
+            async setControls(enabled) {
+                try {
+                    await this.apiCall(`/admin/controls?enabled=${enabled}`, { method: 'POST' });
+                    this.log(`Player controls ${enabled ? 'enabled' : 'disabled'}`);
+                } catch (e) {
+                    this.log('Error: ' + e.message);
+                }
+            }
+
+            async skipSong() {
+                try {
+                    await this.apiCall('/admin/next', { method: 'POST' });
+                    this.log('Skipped');
                 } catch (e) {
                     this.log('Error: ' + e.message);
                 }
