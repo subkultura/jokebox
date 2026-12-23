@@ -25,22 +25,25 @@ files, and enables `jokebox-touch` (harmless until the adapter shows up).
 
 ## USB stick (Samsung, installer + setup bundle)
 
-On the Mac, once the device and erasure are approved (stick currently shows as
-`/dev/disk6` — "Samsung USB", 128 GB, empty NTFS):
+On the Mac, once the device and erasure are approved. The stick's disk number
+moves whenever devices are re-plugged — resolve it fresh, never trust memory
+(it was /dev/disk6 on 2026-12-18, /dev/disk9 on 2026-12-23):
 
 ```sh
 # 1. installer — this erases the stick, write to the WHOLE-DISK node (/dev/rdisk*)
-diskutil unmountDisk /dev/disk6
-sudo dd if=~/Downloads/debian-13.8.0-amd64-netinst.iso of=/dev/rdisk6 bs=2m conv=sync
+diskutil list external | grep -B5 'Samsung USB'   # ONLY proceed if this shows the stick, e.g. disk9
+DSK=disk9            # set to what the grep actually showed
+diskutil unmountDisk /dev/$DSK
+sudo dd if=~/Downloads/debian-13.8.0-amd64-netinst.iso of=/dev/r${DSK} bs=2m conv=sync
 
 # 2. data partition in the leftover space (ISO checksum already verified vs cdimage)
-sudo gpt -r show /dev/disk6          # confirm layout; if "no GPT", use the fallback below
-sudo gpt add -t 12 /dev/disk6        # new FAT32 partition
-diskutil list                        # find the new disk6sN
-sudo newfs_msdos -v JOKEBOX /dev/rdisk6sN
-diskutil mount /dev/disk6sN
+sudo gpt -r show /dev/$DSK           # confirm layout; if "no GPT", use the fallback below
+sudo gpt add -t 12 /dev/$DSK         # new FAT32 partition
+diskutil list $DSK                   # find the new slice, e.g. disk9s3
+sudo newfs_msdos -v JOKEBOX /dev/r${DSK}s3
+diskutil mount /dev/${DSK}s3
 rsync -a ~/Downloads/jokebox-usb-bundle/ "/Volumes/JOKEBOX/"
-diskutil eject /dev/disk6
+diskutil eject /dev/$DSK
 
 # fallback if the ISO carries no GPT (MBR isohybrid): skip steps 1–2 data partition,
 # install Debian from the USB, then copy the bundle from the Mac over LAN scp while
