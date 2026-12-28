@@ -57,6 +57,8 @@ class JokeboxApp {
         this.idleTimer = null;
         this.idleTimeout = 300000; // 5 minutes
         this.updateInterval = null;
+        this.genres = [];
+        this.youtubeResults = [];
         this.lang = I18N[localStorage.getItem('jokebox-lang')] ? localStorage.getItem('jokebox-lang') : 'en';
 
         // The jukebox screen itself outputs the audio. Local files get their own element so the
@@ -600,8 +602,9 @@ class JokeboxApp {
                 return;
             }
 
+            this.genres = genres;
             grid.innerHTML = genres.map(genre => `
-                <div class="item-card" onclick="app.showGenreSongs(${genre.id}, '${this.escapeHtml(genre.name)}')">
+                <div class="item-card" onclick="app.showGenreSongs(${genre.id})">
                     <div class="item-cover">${this.cover(null, genre.name)}</div>
                     <div class="item-info">
                         <div class="item-title">${this.escapeHtml(genre.name)}</div>
@@ -614,7 +617,8 @@ class JokeboxApp {
         }
     }
 
-    async showGenreSongs(genreId, genreName) {
+    async showGenreSongs(genreId) {
+        const genreName = this.genres.find(g => g.id === genreId)?.name || '';
         this.navigateTo('genre-songs', { genreId, genreName });
 
         document.getElementById('genre-title').textContent = genreName;
@@ -710,6 +714,7 @@ class JokeboxApp {
                 return;
             }
 
+            this.youtubeResults = results;
             list.innerHTML = results.map(video => `
                 <div class="song-item">
                     <div class="song-number">
@@ -718,13 +723,13 @@ class JokeboxApp {
                     : '📺'
                 }
                     </div>
-                    <div class="song-details" onclick="app.playYouTube('${video.video_id}', '${this.escapeHtml(video.title)}')">
+                    <div class="song-details" onclick="app.playYouTube('${video.video_id}')">
                         <div class="song-title">${this.escapeHtml(video.title)}</div>
                         <div class="song-artist">${this.escapeHtml(video.artist || 'YouTube')}</div>
                     </div>
                     <div class="song-duration">${this.formatTime(video.duration)}</div>
                     <div class="song-actions">
-                        <button class="song-action-btn" onclick="event.stopPropagation(); app.queueYouTube('${video.video_id}', '${this.escapeHtml(video.title)}')" title="${this.t('addToQueue')}">
+                        <button class="song-action-btn" onclick="event.stopPropagation(); app.queueYouTube('${video.video_id}')" title="${this.t('addToQueue')}">
                             <svg viewBox="0 0 24 24" fill="currentColor">
                                 <path d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z"/>
                             </svg>
@@ -737,11 +742,15 @@ class JokeboxApp {
         }
     }
 
-    async playYouTube(videoId, title) {
-        if (this.playerState.current_song) return this.queueYouTube(videoId, title);
+    youtubeTitle(videoId) {
+        return this.youtubeResults.find(v => v.video_id === videoId)?.title || '';
+    }
+
+    async playYouTube(videoId) {
+        if (this.playerState.current_song) return this.queueYouTube(videoId);
         try {
             const result = await this.apiCall(`/youtube/play/${videoId}`, { method: 'POST' });
-            this.showToast(`${this.t('playing')}: ${result.song?.title || title}`, 'success');
+            this.showToast(`${this.t('playing')}: ${result.song?.title || this.youtubeTitle(videoId)}`, 'success');
             this.showNowPlaying();
             await this.updateStatus();
         } catch (error) {
@@ -749,10 +758,10 @@ class JokeboxApp {
         }
     }
 
-    async queueYouTube(videoId, title) {
+    async queueYouTube(videoId) {
         try {
             const result = await this.apiCall(`/youtube/queue/${videoId}`, { method: 'POST' });
-            this.showToast(`${this.t('addedToQueue')}: ${result.song?.title || title}`, 'success');
+            this.showToast(`${this.t('addedToQueue')}: ${result.song?.title || this.youtubeTitle(videoId)}`, 'success');
             await this.updateStatus();
         } catch (error) {
             // Error handled in apiCall
@@ -959,7 +968,7 @@ class JokeboxApp {
         if (!text) return '';
         const div = document.createElement('div');
         div.textContent = text;
-        return div.innerHTML;
+        return div.innerHTML.replace(/"/g, '&quot;').replace(/'/g, '&#39;');
     }
 }
 
