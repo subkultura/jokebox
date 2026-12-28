@@ -38,6 +38,8 @@ apt-get install -y --no-install-recommends \
 # 3. runtime state (music/data/covers/recordings per docker-compose.yml)
 install -d -o "$KB_ADMIN" -g "$KB_ADMIN" -m 755 \
     "$SRV" "$SRV/music" "$SRV/data" "$SRV/covers" "$SRV/recordings"
+# the container runs as uid 1000; also fixes files an older root container left behind
+chown -R 1000:1000 "$SRV/data" "$SRV/covers"
 
 # 4. kiosk dotfiles + systemd units, symlinked into place
 ln -sfn "$KB_REPO_DIR/deploy/xinitrc" "$KB_HOME/.xinitrc"

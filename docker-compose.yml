@@ -14,3 +14,10 @@ services:
       - ${MUSIC_PATH:-/srv/jokebox/music}:/music:ro
       - ${DATA_PATH:-/srv/jokebox/data}:/data
       - ${COVERS_PATH:-/srv/jokebox/covers}:/app/frontend/assets/covers
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
