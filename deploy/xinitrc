@@ -11,5 +11,11 @@
 # /etc/X11/xorg.conf.d/99-calibration.conf (serial touch comes up via
 # inputattach, see deploy/systemd/jokebox-touch.service).
 
-exec chromium --kiosk --no-first-run --no-default-browser-check --disable-infobars \
+# never blank the screen
+xset s off -dpms
+
+# no window manager to honour --kiosk fullscreen, so size the window to the screen
+SIZE=$(xrandr | awk '/\*/{sub("x", ",", $1); print $1; exit}')
+
+exec chromium --kiosk --window-position=0,0 --window-size="$SIZE" --no-first-run --no-default-browser-check --disable-infobars \
     --autoplay-policy=no-user-gesture-required http://localhost:8000/
