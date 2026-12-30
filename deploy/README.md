@@ -10,6 +10,8 @@ Chromium autologins on tty1 and drives the screen. Runtime state lives in `/srv/
 | file | goes to (via `setup.sh`) |
 |---|---|
 | `setup.sh` | run as root on the target; does everything below |
+| `deploy.sh` | run from a checkout: pushes `main` to jelly and the kiosk PC, rebuilds both |
+| `sync.sh` | run once: copies jelly's music, DB and covers to the kiosk PC |
 | `xinitrc` | `~kiosk/.xinitrc` (Chromium kiosk on `localhost:8000`) |
 | `bash_profile` | `~kiosk/.bash_profile` (`startx` on tty1) |
 | `systemd/jokebox-touch.service` | serial touch: `inputattach -elo /dev/jokebox-touch` |
@@ -62,6 +64,26 @@ sudo tailscale up                    # the one manual login step
 
 Copy the music to `/srv/jokebox/music`, then reboot → autologin → X → Chromium → app at
 `localhost:8000`.
+
+## Deploy and sync
+
+The kiosk PC is `kostmonautas@kostmos-jokebox` on the tailnet; jelly (`~/jokebox`) still runs too.
+
+```sh
+bash deploy/deploy.sh   # main to both hosts
+bash deploy/sync.sh     # once: jelly's library to the kiosk PC
+```
+
+jelly predates the `/srv/jokebox` bind mounts: before its first deploy, point its `.env` at the
+existing volumes, or `deploy.sh` refuses:
+
+```sh
+DATA_PATH=/var/lib/docker/volumes/jokebox_data/_data
+COVERS_PATH=/var/lib/docker/volumes/jokebox_covers/_data
+```
+
+`sync.sh` needs jelly's SSH key on the kiosk PC. It copies the music only if the whole library
+fits under `/srv/jokebox/music` (it does not on the 512 GB disk: DB and covers only). Changed units or udev rules still need `sudo bash deploy/setup.sh` there.
 
 ## Hardware TODOs (need the real CRT + adapter)
 

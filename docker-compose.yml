@@ -2,6 +2,8 @@ services:
   jokebox:
     build: .
     restart: unless-stopped
+    # fixed, or a boot before the network is up leaves the container without DNS
+    dns: [1.1.1.1, 8.8.8.8]
     ports:
       - "8000:8000"
     environment:

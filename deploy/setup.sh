@@ -33,7 +33,7 @@ apt-get install -y --no-install-recommends \
     xserver-xorg xinit x11-xserver-utils chromium \
     xinput xinput-calibrator fonts-noto-color-emoji \
     pipewire wireplumber pipewire-alsa pipewire-pulse \
-    git ffmpeg alsa-utils inputattach curl dbus-user-session openssh-server
+    git ffmpeg alsa-utils inputattach curl dbus-user-session openssh-server rsync
 
 # 3. runtime state (music/data/covers/recordings per docker-compose.yml)
 install -d -o "$KB_ADMIN" -g "$KB_ADMIN" -m 755 \
