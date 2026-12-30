@@ -205,7 +205,7 @@ Make sure the browser was started with `--autoplay-policy=no-user-gesture-requir
 
 ## License
 
-MIT License - Feel free to use and modify!
+MIT License, see [LICENSE](LICENSE). The bundled Now font is under the SIL Open Font License, see [frontend/fonts/OFL.txt](frontend/fonts/OFL.txt).
 
 ## Credits
 
