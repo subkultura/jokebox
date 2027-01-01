@@ -33,6 +33,13 @@ fi
 # 2. DB and covers, with the kiosk app stopped; the old DB is kept as jokebox.db.bak
 compose stop
 ssh "$DST" "cd /srv/jokebox/data && if [ -f jokebox.db ]; then cp jokebox.db jokebox.db.bak; fi && rm -f jokebox.db-wal jokebox.db-shm"
-ssh "$SRC" "docker cp $CTR:/data/jokebox.db -" | ssh "$DST" "tar x -C /srv/jokebox/data"
+# sqlite's backup API: a plain file copy would miss what is still in the -wal file
+backup='import sqlite3, sys
+copy = sqlite3.connect("/tmp/sync.db")
+sqlite3.connect("/data/jokebox.db").backup(copy)
+copy.close()
+sys.stdout.buffer.write(open("/tmp/sync.db", "rb").read())'
+ssh "$SRC" "docker exec $CTR python -c '$backup'" | ssh "$DST" "cat > /srv/jokebox/data/jokebox.db.new"
+ssh "$DST" "mv /srv/jokebox/data/jokebox.db.new /srv/jokebox/data/jokebox.db"
 ssh "$SRC" "docker cp $CTR:/app/frontend/assets/covers/. -" | ssh "$DST" "tar x -C /srv/jokebox/covers"
 compose start
