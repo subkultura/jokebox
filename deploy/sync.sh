@@ -17,9 +17,14 @@ compose() {
 need=$(ssh "$SRC" "du -sk $SRC_MUSIC | cut -f1")
 have=$(ssh "$DST" "du -skL /srv/jokebox/music | cut -f1")
 free=$(ssh "$DST" "df -Pk /srv/jokebox/music/ | awk 'NR==2 {print \$4}'")
+# remote output must be a plain number before arithmetic, which would run code hidden in it
+for v in "$need" "$have" "$free"; do
+    [[ $v =~ ^[0-9]+$ ]] || { echo "unexpected size from a host: $v"; exit 1; }
+done
 if [ "$need" -le "$((have + free))" ]; then
     # by IP: jelly does not resolve tailnet names
     ip=$(ssh "$DST" "tailscale ip -4")
+    [[ $ip =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}$ ]] || { echo "unexpected IP from $DST: $ip"; exit 1; }
     ssh "$SRC" "rsync -a --info=progress2 -e 'ssh -o StrictHostKeyChecking=accept-new' $SRC_MUSIC/ ${DST%@*}@$ip:/srv/jokebox/music/"
 else
     echo "skipping music: it needs $((need / 1048576)) GiB, $DST has room for $(((have + free) / 1048576)) GiB"
