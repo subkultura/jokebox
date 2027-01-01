@@ -78,11 +78,16 @@ class MusicScanner:
 
         if existing:
             # Update if metadata changed
-            if (existing.title != metadata.get('title', existing.title) or
-                existing.duration != metadata.get('duration', existing.duration)):
-                existing.title = metadata.get('title', existing.title)
-                existing.duration = metadata.get('duration', existing.duration)
-                existing.track_number = metadata.get('track_number', existing.track_number)
+            new_title = metadata.get('title') or Path(file_path).stem
+            new_duration = metadata.get('duration') or existing.duration
+            new_track_number = metadata.get('track_number') or existing.track_number
+
+            if (existing.title != new_title or
+                existing.duration != new_duration or
+                existing.track_number != new_track_number):
+                existing.title = new_title
+                existing.duration = new_duration
+                existing.track_number = new_track_number
                 return "updated"
             return "existing"
 
