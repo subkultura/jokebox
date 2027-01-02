@@ -17,5 +17,8 @@ xset s off -dpms
 # no window manager to honour --kiosk fullscreen, so size the window to the screen
 SIZE=$(xrandr | awk '/\*/{sub("x", ",", $1); print $1; exit}')
 
+# the app can start after X (its music mount waits for the network): do not open an error page
+until curl -sf -o /dev/null http://localhost:8000/health; do sleep 2; done
+
 exec chromium --kiosk --window-position=0,0 --window-size="$SIZE" --no-first-run --no-default-browser-check --disable-infobars \
     --autoplay-policy=no-user-gesture-required http://localhost:8000/

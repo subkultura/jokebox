@@ -33,7 +33,7 @@ apt-get install -y --no-install-recommends \
     xserver-xorg xinit x11-xserver-utils chromium \
     xinput xinput-calibrator fonts-noto-color-emoji \
     pipewire wireplumber pipewire-alsa pipewire-pulse \
-    git ffmpeg alsa-utils inputattach curl dbus-user-session openssh-server rsync
+    git ffmpeg alsa-utils inputattach curl dbus-user-session openssh-server rsync cron
 
 # 3. runtime state (music/data/covers/recordings per docker-compose.yml)
 install -d -o "$KB_ADMIN" -g "$KB_ADMIN" -m 755 \
@@ -73,6 +73,15 @@ systemctl enable --now tailscaled
 systemctl daemon-reload
 systemctl enable jokebox-touch.service
 # jokebox-record.service stays DISABLED until the mixer rec-out chain is wired (step 3 of README)
+
+# 8. music is mounted from jelly (deploy/docker-compose.kiosk.yml). That mount fails while the network is
+#    still coming up at boot and docker does not retry it, so the admin's crontab does
+if ! grep -q '^COMPOSE_FILE=' "$KB_REPO_DIR/.env" 2>/dev/null; then
+    printf '\nCOMPOSE_FILE=docker-compose.yml:deploy/docker-compose.kiosk.yml\n' >> "$KB_REPO_DIR/.env"
+fi
+usermod -aG docker "$KB_ADMIN"
+job="@reboot cd $KB_REPO_DIR && until docker compose up -d --no-build; do sleep 10; done"
+{ crontab -u "$KB_ADMIN" -l 2>/dev/null | grep -vF 'docker compose up' || true; echo "$job"; } | crontab -u "$KB_ADMIN" -
 
 cat <<EOF
 

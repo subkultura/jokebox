@@ -1,0 +1,14 @@
+# kiosk PC only (turned on by COMPOSE_FILE in its .env): the library does not fit its disk, so it is
+# mounted read-only from jelly over the LAN
+services:
+  jokebox:
+    volumes:
+      - jelly-music:/music:ro
+
+volumes:
+  jelly-music:
+    driver_opts:
+      type: cifs
+      # jelly's LAN address, not its tailnet one, so local music plays without internet
+      device: //192.168.50.5/2data/Music
+      o: guest,ro,addr=192.168.50.5,vers=3.0,iocharset=utf8
