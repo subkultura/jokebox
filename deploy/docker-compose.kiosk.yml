@@ -11,4 +11,7 @@ volumes:
       type: cifs
       # jelly's LAN address, not its tailnet one, so local music plays without internet
       device: //192.168.50.5/2data/Music
-      o: guest,ro,addr=192.168.50.5,vers=3.0,iocharset=utf8
+      # nomapposix: folders ending in a dot or space open by their real name
+      # shortcut: names with : and the like still do not open (0.15% of songs), that needs NFS or
+      # different naming settings on jelly
+      o: guest,ro,nosuid,nodev,noexec,nomapposix,addr=192.168.50.5,vers=3.0,iocharset=utf8
